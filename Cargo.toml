@@ -73,7 +73,6 @@ assets = [
     ["deploy/packaging/rusk-proxy.service", "lib/systemd/system/rusk-proxy.service", "644"],
 ]
 maintainer-scripts = "deploy/packaging/"
-systemd-units = { enable = false, start = false }
 
 [package.metadata.generate-rpm]
 assets = [
