@@ -1,0 +1,7 @@
+[Unit]
+Description=Rusk Proxy Privileged Firmware Updater
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/rusk-proxy/rusk-proxy-updater.sh

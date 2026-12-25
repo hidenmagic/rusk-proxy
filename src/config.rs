@@ -6,73 +6,35 @@ use std::net::SocketAddr;
 use std::path::Path;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SyncConfig {
-    /// "none" | "peer" | "git"
-    #[serde(default = "default_sync_mode")]
-    pub mode: String,
-    #[serde(default)]
-    pub auto_sync: bool,
-    #[serde(default = "default_sync_interval")]
-    pub interval_secs: u64,
-    #[serde(default = "default_true")]
-    pub preserve_local_dashboard: bool,
-    #[serde(default = "default_true")]
-    pub sync_applications: bool,
-    #[serde(default)]
-    pub peer_url: String,
-    #[serde(default)]
-    pub peer_api_key: String,
-    #[serde(default)]
-    pub git_repo_url: String,
-    #[serde(default = "default_git_branch")]
-    pub git_branch: String,
-    #[serde(default = "default_git_config_path")]
-    pub git_config_path: String,
-    #[serde(default)]
-    pub git_token: String,
-    #[serde(default)]
-    pub binary_update_url: String,
-    #[serde(default)]
-    pub binary_update_sha256: String,
-    #[serde(default)]
-    pub binary_source_dir: String,
-    #[serde(default)]
-    pub auto_restart_on_update: bool,
+pub struct FirmwareConfig {
+    #[serde(default = "default_manifest_url")]
+    pub manifest_url: String,
+    /// "stable" | "beta"
+    #[serde(default = "default_fw_channel")]
+    pub channel: String,
+    /// "auto" | "bin" | "deb" | "rpm"
+    #[serde(default = "default_fw_kind")]
+    pub package_kind: String,
 }
 
-impl Default for SyncConfig {
+impl Default for FirmwareConfig {
     fn default() -> Self {
         Self {
-            mode: default_sync_mode(),
-            auto_sync: false,
-            interval_secs: default_sync_interval(),
-            preserve_local_dashboard: true,
-            sync_applications: true,
-            peer_url: String::new(),
-            peer_api_key: String::new(),
-            git_repo_url: String::new(),
-            git_branch: default_git_branch(),
-            git_config_path: default_git_config_path(),
-            git_token: String::new(),
-            binary_update_url: String::new(),
-            binary_update_sha256: String::new(),
-            binary_source_dir: String::new(),
-            auto_restart_on_update: false,
+            manifest_url: default_manifest_url(),
+            channel: default_fw_channel(),
+            package_kind: default_fw_kind(),
         }
     }
 }
 
-fn default_sync_mode() -> String {
-    "none".to_string()
+fn default_manifest_url() -> String {
+    "https://github.com/hidenmagic/rusk-proxy/releases/latest/download/manifest.json".to_string()
 }
-fn default_sync_interval() -> u64 {
-    60
+fn default_fw_channel() -> String {
+    "stable".to_string()
 }
-fn default_git_branch() -> String {
-    "main".to_string()
-}
-fn default_git_config_path() -> String {
-    "config.toml".to_string()
+fn default_fw_kind() -> String {
+    "auto".to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -122,7 +84,7 @@ pub struct Config {
     #[serde(default)]
     pub k8s: K8sConfig,
     #[serde(default)]
-    pub sync: SyncConfig,
+    pub firmware: FirmwareConfig,
 }
 
 impl Config {

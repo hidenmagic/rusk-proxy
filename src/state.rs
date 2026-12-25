@@ -5,10 +5,10 @@ use crate::audit::AuditLog;
 use crate::balancer::BalancerManager;
 use crate::cache::HttpCache;
 use crate::config::Config;
+use crate::firmware::FirmwareManager;
 use crate::metrics::Metrics;
 use crate::nodes::NodeRegistry;
 use crate::security::SecurityEngine;
-use crate::sync::SyncManager;
 use crate::tls::TlsManager;
 use crate::users::UserStore;
 use dashmap::DashMap;
@@ -39,8 +39,8 @@ pub struct AppState {
     pub nodes: Arc<NodeRegistry>,
     /// Config change approval workflow store (data/approvals.json)
     pub approvals: Arc<ApprovalStore>,
-    /// Live config sync (Git / Peer) & binary self-update manager
-    pub sync: Arc<SyncManager>,
+    /// OPNsense-style firmware check & updater trigger manager
+    pub firmware: Arc<FirmwareManager>,
 }
 
 impl AppState {

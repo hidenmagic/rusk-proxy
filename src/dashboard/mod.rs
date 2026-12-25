@@ -322,10 +322,11 @@ pub fn spawn_dashboard(state: AppState) -> Result<()> {
         .route("/api/nodes/register", post(api_register_node))
         .route("/api/nodes/{id}/heartbeat", post(api_node_heartbeat))
         .route("/api/nodes/{id}", delete(api_delete_node))
-        .route("/api/sync/status", get(api_sync_status))
-        .route("/api/sync/config", axum::routing::put(api_sync_save_config))
-        .route("/api/sync/pull", post(api_sync_pull_now))
-        .route("/api/sync/binary-update", post(api_sync_binary_update))
+        .route("/api/firmware/status", get(api_firmware_status))
+        .route("/api/firmware/config", axum::routing::put(api_firmware_save_config))
+        .route("/api/firmware/check", post(api_firmware_check))
+        .route("/api/firmware/update", post(api_firmware_update))
+        .route("/api/firmware/log", get(api_firmware_log))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             require_auth_middleware,
@@ -1982,12 +1983,6 @@ async fn api_get_config(State(state): State<AppState>) -> impl IntoResponse {
     if !safe.dashboard.oidc.client_secret.is_empty() {
         safe.dashboard.oidc.client_secret = "***REDACTED***".to_string();
     }
-    if !safe.sync.peer_api_key.is_empty() {
-        safe.sync.peer_api_key = "***REDACTED***".to_string();
-    }
-    if !safe.sync.git_token.is_empty() {
-        safe.sync.git_token = "***REDACTED***".to_string();
-    }
     Json(safe)
 }
 
@@ -2147,106 +2142,46 @@ async fn api_import_apply(
 }
 
 #[derive(Deserialize)]
-struct SyncConfigUpdateRequest {
-    mode: String,
-    auto_sync: bool,
-    interval_secs: u64,
-    preserve_local_dashboard: bool,
-    sync_applications: bool,
-    peer_url: String,
-    #[serde(default)]
-    peer_api_key: String,
-    git_repo_url: String,
-    git_branch: String,
-    git_config_path: String,
-    #[serde(default)]
-    git_token: String,
-    binary_update_url: String,
-    binary_update_sha256: String,
-    binary_source_dir: String,
-    auto_restart_on_update: bool,
+struct FirmwareConfigRequest {
+    manifest_url: String,
+    channel: String,
+    package_kind: String,
 }
 
 #[derive(Deserialize)]
-struct SyncPullRequest {
-    /// Optional override: "peer" | "git" (defaults to saved config sync.mode)
+struct FirmwareUpdateRequest {
     #[serde(default)]
-    source: Option<String>,
+    kind: Option<String>,
 }
 
-#[derive(Deserialize)]
-struct BinaryUpdateRequest {
-    /// "url" | "git"
-    mode: String,
-    #[serde(default)]
-    url: Option<String>,
-    #[serde(default)]
-    sha256: Option<String>,
-    #[serde(default)]
-    source_dir: Option<String>,
-    #[serde(default)]
-    branch: Option<String>,
-    #[serde(default)]
-    auto_restart: Option<bool>,
-}
-
-async fn api_sync_status(State(state): State<AppState>) -> impl IntoResponse {
-    let cfg = state.current_config().sync;
+async fn api_firmware_status(State(state): State<AppState>) -> impl IntoResponse {
+    let cfg = state.current_config().firmware;
     Json(json!({
-        "config": {
-            "mode": cfg.mode,
-            "auto_sync": cfg.auto_sync,
-            "interval_secs": cfg.interval_secs,
-            "preserve_local_dashboard": cfg.preserve_local_dashboard,
-            "sync_applications": cfg.sync_applications,
-            "peer_url": cfg.peer_url,
-            "peer_api_key_set": !cfg.peer_api_key.is_empty(),
-            "git_repo_url": cfg.git_repo_url,
-            "git_branch": cfg.git_branch,
-            "git_config_path": cfg.git_config_path,
-            "git_token_set": !cfg.git_token.is_empty(),
-            "binary_update_url": cfg.binary_update_url,
-            "binary_update_sha256": cfg.binary_update_sha256,
-            "binary_source_dir": cfg.binary_source_dir,
-            "auto_restart_on_update": cfg.auto_restart_on_update,
-        },
-        "status": state.sync.status(),
+        "config": cfg,
+        "status": state.firmware.status(),
     }))
 }
 
-async fn api_sync_save_config(
+async fn api_firmware_save_config(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Json(req): Json<SyncConfigUpdateRequest>,
+    Json(req): Json<FirmwareConfigRequest>,
 ) -> impl IntoResponse {
     if !require_admin(&state, &headers) {
-        return (StatusCode::FORBIDDEN, Json(json!({ "error": "Chỉ tài khoản admin mới được cấu hình Live Update / Sync." }))).into_response();
+        return (StatusCode::FORBIDDEN, Json(json!({ "error": "Chỉ tài khoản admin mới được cấu hình Firmware." }))).into_response();
     }
     let mut cfg = state.current_config();
-    cfg.sync.mode = match req.mode.trim().to_lowercase().as_str() {
-        "peer" => "peer".to_string(),
-        "git" => "git".to_string(),
-        _ => "none".to_string(),
+    cfg.firmware.manifest_url = req.manifest_url.trim().to_string();
+    cfg.firmware.channel = match req.channel.trim().to_lowercase().as_str() {
+        "beta" => "beta".to_string(),
+        _ => "stable".to_string(),
     };
-    cfg.sync.auto_sync = req.auto_sync;
-    cfg.sync.interval_secs = req.interval_secs.max(30);
-    cfg.sync.preserve_local_dashboard = req.preserve_local_dashboard;
-    cfg.sync.sync_applications = req.sync_applications;
-    cfg.sync.peer_url = req.peer_url.trim().to_string();
-    if !req.peer_api_key.trim().is_empty() && req.peer_api_key.trim() != "***REDACTED***" {
-        cfg.sync.peer_api_key = req.peer_api_key.trim().to_string();
-    }
-    cfg.sync.git_repo_url = req.git_repo_url.trim().to_string();
-    cfg.sync.git_branch = if req.git_branch.trim().is_empty() { "main".to_string() } else { req.git_branch.trim().to_string() };
-    cfg.sync.git_config_path = if req.git_config_path.trim().is_empty() { "config.toml".to_string() } else { req.git_config_path.trim().to_string() };
-    if !req.git_token.trim().is_empty() && req.git_token.trim() != "***REDACTED***" {
-        cfg.sync.git_token = req.git_token.trim().to_string();
-    }
-    cfg.sync.binary_update_url = req.binary_update_url.trim().to_string();
-    cfg.sync.binary_update_sha256 = req.binary_update_sha256.trim().to_string();
-    cfg.sync.binary_source_dir = req.binary_source_dir.trim().to_string();
-    cfg.sync.auto_restart_on_update = req.auto_restart_on_update;
-
+    cfg.firmware.package_kind = match req.package_kind.trim().to_lowercase().as_str() {
+        "deb" => "deb".to_string(),
+        "rpm" => "rpm".to_string(),
+        "bin" => "bin".to_string(),
+        _ => "auto".to_string(),
+    };
     if let Err(e) = save_config_with_backup(&state, &cfg) {
         return (StatusCode::BAD_REQUEST, Json(json!({ "error": e.to_string() }))).into_response();
     }
@@ -2256,57 +2191,38 @@ async fn api_sync_save_config(
     Json(json!({ "status": "saved" })).into_response()
 }
 
-async fn api_sync_pull_now(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(req): Json<SyncPullRequest>,
-) -> impl IntoResponse {
-    if !require_admin(&state, &headers) {
-        return (StatusCode::FORBIDDEN, Json(json!({ "error": "Chỉ tài khoản admin mới được chạy Live Sync." }))).into_response();
-    }
-    let cfg = state.current_config().sync;
-    let source = req
-        .source
-        .as_deref()
-        .map(|s| s.trim().to_lowercase())
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| cfg.mode.clone());
-    let res = match source.as_str() {
-        "peer" => crate::sync::pull_config_from_peer(&state, &cfg).await,
-        "git" => crate::sync::pull_config_from_git(&state, &cfg).await,
-        _ => Err(anyhow::anyhow!("Hãy chọn nguồn sync là 'peer' hoặc 'git'.")),
-    };
-    match res {
-        Ok(r) => Json(r).into_response(),
+async fn api_firmware_check(State(state): State<AppState>) -> impl IntoResponse {
+    let cfg = state.current_config().firmware;
+    match state.firmware.check_updates(&cfg).await {
+        Ok(st) => Json(st).into_response(),
         Err(e) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e.to_string() }))).into_response(),
     }
 }
 
-async fn api_sync_binary_update(
+async fn api_firmware_update(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Json(req): Json<BinaryUpdateRequest>,
+    Json(req): Json<FirmwareUpdateRequest>,
 ) -> impl IntoResponse {
     if !require_admin(&state, &headers) {
-        return (StatusCode::FORBIDDEN, Json(json!({ "error": "Chỉ tài khoản admin mới được cập nhật binary." }))).into_response();
+        return (StatusCode::FORBIDDEN, Json(json!({ "error": "Chỉ tài khoản admin mới được chạy cập nhật Firmware." }))).into_response();
     }
-    let cfg = state.current_config().sync;
-    let auto_restart = req.auto_restart.unwrap_or(cfg.auto_restart_on_update);
-    let res = match req.mode.trim().to_lowercase().as_str() {
-        "url" => {
-            let url = req.url.as_deref().filter(|s| !s.trim().is_empty()).unwrap_or(&cfg.binary_update_url);
-            let sha = req.sha256.as_deref().filter(|s| !s.trim().is_empty()).unwrap_or(&cfg.binary_update_sha256);
-            crate::sync::update_binary_from_url(&state, url, sha, auto_restart).await
+    let cfg = state.current_config().firmware;
+    let kind = req.kind.as_deref().unwrap_or(&cfg.package_kind);
+    match state.firmware.queue_update(Some(kind)) {
+        Ok(payload) => {
+            info!(version = %payload["version"], kind = %payload["kind"], "Firmware update queued via update.req");
+            Json(json!({
+                "status": "queued",
+                "request": payload,
+                "message": "Đã gửi yêu cầu cập nhật cho rusk-proxy-updater.service. Đang theo dõi log..."
+            })).into_response()
         }
-        "git" => {
-            let dir = req.source_dir.as_deref().filter(|s| !s.trim().is_empty()).unwrap_or(&cfg.binary_source_dir);
-            let branch = req.branch.as_deref().filter(|s| !s.trim().is_empty()).unwrap_or(&cfg.git_branch);
-            crate::sync::update_binary_from_git_source(&state, dir, branch, auto_restart).await
-        }
-        _ => Err(anyhow::anyhow!("mode phải là 'url' hoặc 'git'.")),
-    };
-    match res {
-        Ok(r) => Json(r).into_response(),
         Err(e) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e.to_string() }))).into_response(),
     }
+}
+
+async fn api_firmware_log(State(state): State<AppState>) -> impl IntoResponse {
+    let (log, pending) = state.firmware.read_log();
+    Json(json!({ "log": log, "pending": pending }))
 }

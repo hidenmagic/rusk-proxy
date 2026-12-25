@@ -1,0 +1,123 @@
+name: Release Rusk Proxy
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version label (e.g. 0.1.1)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux-x86_64:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install packaging tools
+        run: |
+          cargo install cargo-deb --locked
+          cargo install cargo-generate-rpm --locked
+
+      - name: Build release binary
+        run: cargo build --release
+
+      - name: Build .deb and .rpm packages
+        run: |
+          mkdir -p dist
+          cp target/release/rusk-proxy dist/rusk-proxy-linux-x86_64
+          cargo deb --no-build --output dist/
+          cargo generate-rpm
+          cp target/generate-rpm/*.rpm dist/
+
+      - name: Determine release version & generate manifest.json
+        id: meta
+        run: |
+          RAW_TAG="${{ github.ref_name }}"
+          if [[ -n "${{ inputs.version }}" ]]; then
+            VER="${{ inputs.version }}"
+          elif [[ "$RAW_TAG" == v* ]]; then
+            VER="${RAW_TAG#v}"
+          else
+            VER="$(grep -m1 '^version' Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')"
+          fi
+          TAG="v${VER}"
+          CHANNEL="stable"
+          if [[ "$VER" == *-* ]]; then
+            CHANNEL="beta"
+          fi
+
+          BIN_FILE="dist/rusk-proxy-linux-x86_64"
+          DEB_FILE="$(ls dist/*.deb | head -n1)"
+          RPM_FILE="$(ls dist/*.rpm | head -n1)"
+          BIN_NAME="$(basename "$BIN_FILE")"
+          DEB_NAME="$(basename "$DEB_FILE")"
+          RPM_NAME="$(basename "$RPM_FILE")"
+
+          BIN_SHA="$(sha256sum "$BIN_FILE" | awk '{print $1}')"
+          DEB_SHA="$(sha256sum "$DEB_FILE" | awk '{print $1}')"
+          RPM_SHA="$(sha256sum "$RPM_FILE" | awk '{print $1}')"
+          PUB_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          REPO_URL="https://github.com/${{ github.repository }}/releases/download/${TAG}"
+
+          CHANGELOG="$(git log -n 10 --pretty=format:'- %s (%h)' || echo 'Release '"$TAG")"
+          export VER TAG CHANNEL BIN_NAME BIN_SHA DEB_NAME DEB_SHA RPM_NAME RPM_SHA PUB_AT REPO_URL CHANGELOG
+
+          python3 - <<'PY'
+          import json, os
+          manifest = {
+              "version": os.environ["VER"],
+              "tag": os.environ["TAG"],
+              "channel": os.environ["CHANNEL"],
+              "published_at": os.environ["PUB_AT"],
+              "changelog": os.environ["CHANGELOG"],
+              "artifacts": {
+                  "linux-x86_64-bin": {
+                      "filename": os.environ["BIN_NAME"],
+                      "url": f"{os.environ['REPO_URL']}/{os.environ['BIN_NAME']}",
+                      "sha256": os.environ["BIN_SHA"],
+                  },
+                  "linux-x86_64-deb": {
+                      "filename": os.environ["DEB_NAME"],
+                      "url": f"{os.environ['REPO_URL']}/{os.environ['DEB_NAME']}",
+                      "sha256": os.environ["DEB_SHA"],
+                  },
+                  "linux-x86_64-rpm": {
+                      "filename": os.environ["RPM_NAME"],
+                      "url": f"{os.environ['REPO_URL']}/{os.environ['RPM_NAME']}",
+                      "sha256": os.environ["RPM_SHA"],
+                  },
+              },
+          }
+          with open("dist/manifest.json", "w", encoding="utf-8") as f:
+              json.dump(manifest, f, indent=2, ensure_ascii=False)
+          print(json.dumps(manifest, indent=2, ensure_ascii=False))
+          PY
+
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          sha256sum dist/rusk-proxy-linux-x86_64 dist/*.deb dist/*.rpm > dist/SHA256SUMS.txt
+
+      - name: Upload release artifacts to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          generate_release_notes: true
+          files: |
+            dist/manifest.json
+            dist/SHA256SUMS.txt
+            dist/rusk-proxy-linux-x86_64
+            dist/*.deb
+            dist/*.rpm

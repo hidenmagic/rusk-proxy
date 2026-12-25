@@ -1,0 +1,156 @@
+routes = []
+
+[dashboard]
+enabled = true
+bind = "127.0.0.1:9090"
+auth_token = ""
+admin_user = "admin"
+admin_password = ""
+
+[dashboard.oidc]
+enabled = false
+issuer_url = ""
+client_id = ""
+client_secret = ""
+redirect_url = ""
+allowed_domains = []
+
+[global]
+max_body_bytes = 10485760
+request_timeout_secs = 30
+trust_x_forwarded_for = true
+enable_hsts = true
+enable_gzip = true
+ban_store_path = "data/bans.json"
+header_timeout_secs = 10
+cache_enabled = false
+cache_ttl_secs = 60
+
+[global.alerts]
+enabled = false
+webhook_url = ""
+on_backend_down = true
+on_waf_block = true
+
+[[listeners]]
+name = "frontend-443"
+bind = "0.0.0.0:443"
+protocol = "https"
+mode = "http"
+redirect_to_https = false
+https_port = 443
+enable_http2 = true
+enable_http3 = false
+acls = []
+use_backend_rules = []
+default_backend = "proxy174_backend"
+request_headers = []
+response_headers = []
+rewrites = []
+allowed_methods = []
+
+[[listeners]]
+name = "frontend-80"
+bind = "0.0.0.0:80"
+protocol = "http"
+mode = "http"
+redirect_to_https = false
+https_port = 443
+enable_http2 = true
+enable_http3 = false
+acls = []
+use_backend_rules = []
+default_backend = "proxy174_backend"
+request_headers = []
+response_headers = []
+rewrites = []
+allowed_methods = []
+
+[tls]
+auto_self_signed = true
+acme_cache_dir = "data/acme"
+certificates = []
+
+[tls.acme]
+enabled = false
+email = "admin@example.com"
+directory_url = "https://acme-v02.api.letsencrypt.org/directory"
+domains = ["hidenmagic.tplinkdns.com"]
+renew_before_days = 30
+
+[tls.bindings]
+"two.vn" = "two.vn"
+"tom.vn" = "tom.vn"
+
+[security.rate_limit]
+enabled = true
+requests_per_window = 120
+window_secs = 60
+ban_on_exceed_count = 3
+ban_duration_secs = 600
+max_conns_per_ip = 0
+
+[security.ip_ban]
+enabled = true
+allowlist = [
+    "127.0.0.1/32",
+    "::1/128",
+]
+denylist = []
+blocked_countries = []
+geoip_rules = []
+geoip_mmdb_path = ""
+
+[security.waf]
+enabled = true
+mode = "block"
+block_sqli = true
+block_xss = true
+block_path_traversal = true
+block_cmd_injection = true
+block_bad_bots = true
+max_uri_length = 2048
+max_header_count = 100
+custom_block_patterns = []
+exception_paths = []
+rule_exceptions = []
+auto_ban_threshold = 5
+auto_ban_window_secs = 300
+auto_ban_duration_secs = 3600
+
+[[backends]]
+name = "proxy174_backend"
+algorithm = "round_robin"
+max_retries = 0
+passive_fail_threshold = 3
+circuit_open_secs = 30
+
+[[backends.servers]]
+url = "http://172.16.10.174:80"
+weight = 1
+maintenance = false
+
+[backends.healthcheck]
+enabled = false
+type = "http"
+path = "/health"
+interval_secs = 10
+timeout_secs = 3
+healthy_threshold = 2
+unhealthy_threshold = 2
+expected_status = [
+    200,
+    204,
+]
+
+[k8s]
+enabled = false
+ingress_class = "rusk"
+namespaces = []
+target_frontend = ""
+poll_interval_secs = 15
+
+[firmware]
+manifest_url = "https://github.com/hidenmagic/rusk-proxy/releases/latest/download/manifest.json"
+channel = "stable"
+package_kind = "auto"

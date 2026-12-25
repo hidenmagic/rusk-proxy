@@ -1,0 +1,21 @@
+# Rust build artifacts
+/target/
+/dist/
+
+# Runtime data, secrets, TLS keys, users, logs & backups
+/data/
+*.pem
+*.key
+*.p12
+*.pfx
+*.enc
+*.bak
+
+# macOS / OS metadata
+.DS_Store
+Thumbs.db
+
+# Editor files
+.vscode/
+.idea/
+*.swp

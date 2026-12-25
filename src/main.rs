@@ -7,6 +7,7 @@ mod balancer;
 mod cache;
 mod config;
 mod dashboard;
+mod firmware;
 mod importer;
 #[cfg(feature = "k8s")]
 mod k8s;
@@ -15,7 +16,6 @@ mod nodes;
 mod proxy;
 mod security;
 mod state;
-mod sync;
 mod tls;
 mod users;
 
@@ -109,7 +109,7 @@ async fn main() -> Result<()> {
     let http_cache = Arc::new(cache::HttpCache::new());
     let nodes = Arc::new(nodes::NodeRegistry::new(PathBuf::from("data/nodes.json")));
     let approvals = Arc::new(approvals::ApprovalStore::new(PathBuf::from("data/approvals.json")));
-    let sync_mgr = Arc::new(sync::SyncManager::new());
+    let firmware_mgr = Arc::new(firmware::FirmwareManager::new());
 
     let state = AppState {
         config_path: cli.config,
@@ -126,7 +126,7 @@ async fn main() -> Result<()> {
         cache: Arc::clone(&http_cache),
         nodes: Arc::clone(&nodes),
         approvals: Arc::clone(&approvals),
-        sync: Arc::clone(&sync_mgr),
+        firmware: Arc::clone(&firmware_mgr),
     };
 
     // Background metrics sampler (1s tick)
@@ -157,9 +157,6 @@ async fn main() -> Result<()> {
 
     // Background TLS certificate expiry monitor (30 / 14 / 7 days webhook alerts)
     tls::spawn_tls_expiry_monitor(tls_manager, Arc::clone(&state.config));
-
-    // Background live config sync scheduler (Peer / GitOps)
-    sync::spawn_sync_scheduler(state.clone());
 
     // Background Kubernetes Service & Ingress auto-discovery (when compiled with --features k8s)
     #[cfg(feature = "k8s")]

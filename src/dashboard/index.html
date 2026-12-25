@@ -821,58 +821,40 @@
       </div>
 
       <div class="card" style="margin-bottom:16px">
-        <div class="row" style="justify-content:space-between;margin-bottom:10px">
+        <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px">
           <div>
-            <h3 style="margin:0;color:var(--text)">Live Update &amp; Sync (Peer / GitOps / Binary)</h3>
-            <div class="kpi-sub">Đồng bộ cấu hình không downtime từ node khác hoặc Git repo, kèm tự cập nhật binary có kiểm tra SHA-256.</div>
+            <h3 style="margin:0;color:var(--text)">Firmware &amp; Updates (kiểu OPNsense)</h3>
+            <div class="kpi-sub">Kiểm tra &amp; cập nhật từ GitHub Releases <code>manifest.json</code> (xác minh SHA-256 + tự rollback nếu lỗi khởi động).</div>
           </div>
-          <div class="row">
-            <span id="sync-status-badge" class="badge">Chưa đồng bộ</span>
-            <button onclick="loadSyncStatus()">↻ Trạng thái</button>
-            <button class="primary" onclick="saveSyncConfig()">Lưu cấu hình Sync</button>
-          </div>
-        </div>
-        <div id="sync-status-msg" class="kpi-sub" style="margin-bottom:12px"></div>
-        <div class="grid cols-2" style="gap:14px">
-          <div class="grid" style="gap:10px">
-            <div class="form-grid">
-              <label class="field">Chế độ Auto-Sync
-                <select id="sync-mode">
-                  <option value="none">Tắt (chỉ thủ công)</option>
-                  <option value="peer">Peer (máy Rusk Proxy khác)</option>
-                  <option value="git">Git Repository (GitOps)</option>
-                </select>
-              </label>
-              <label class="field">Chu kỳ (giây, tối thiểu 30)<input id="sync-interval" type="number" min="30" value="60"></label>
-            </div>
-            <label class="toggle"><input type="checkbox" id="sync-auto"> Bật tự động đồng bộ nền</label>
-            <label class="toggle"><input type="checkbox" id="sync-preserve-dash" checked> Giữ nguyên <code>[dashboard]</code> nội bộ (IP/User/Password node này)</label>
-            <label class="toggle"><input type="checkbox" id="sync-apps" checked> Đồng bộ kèm Applications từ Peer</label>
-            <hr style="border:0;border-top:1px solid var(--border);margin:4px 0">
-            <label class="field">Peer URL (node nguồn)<input id="sync-peer-url" class="mono" placeholder="http://172.16.10.10:9090"></label>
-            <label class="field">Peer API Key / Token (để trống nếu giữ nguyên) <span id="sync-peer-key-badge" class="badge"></span><input id="sync-peer-key" type="password" placeholder="rk_live_..."></label>
-            <div><button onclick="runSyncPull('peer')">⇄ Pull cấu hình từ Peer ngay</button></div>
-          </div>
-
-          <div class="grid" style="gap:10px">
-            <label class="field">Git Repo URL (config)<input id="sync-git-url" class="mono" placeholder="https://github.com/org/rusk-config.git"></label>
-            <div class="form-grid">
-              <label class="field">Branch<input id="sync-git-branch" class="mono" value="main"></label>
-              <label class="field">File path trong repo<input id="sync-git-path" class="mono" value="config.toml"></label>
-            </div>
-            <label class="field">Git Token (private repo, để trống nếu giữ nguyên) <span id="sync-git-tok-badge" class="badge"></span><input id="sync-git-token" type="password" placeholder="ghp_..."></label>
-            <div><button onclick="runSyncPull('git')">↓ Pull cấu hình từ Git ngay</button></div>
-            <hr style="border:0;border-top:1px solid var(--border);margin:4px 0">
-            <label class="field">Binary Update URL (direct file)<input id="sync-bin-url" class="mono" placeholder="https://example.com/releases/rusk-proxy"></label>
-            <label class="field">SHA-256 checksum (khuyên dùng)<input id="sync-bin-sha" class="mono" placeholder="tuỳ chọn, 64 ký tự hex"></label>
-            <label class="field">Hoặc thư mục source Git trên server (cargo build)<input id="sync-bin-dir" class="mono" placeholder="/opt/rusk-proxy"></label>
-            <label class="toggle"><input type="checkbox" id="sync-auto-restart"> Tự thoát để systemd khởi động lại sau khi thay binary</label>
-            <div class="row">
-              <button onclick="runBinaryUpdate('url')">⬆ Cập nhật Binary từ URL</button>
-              <button onclick="runBinaryUpdate('git')">↻ Pull Git &amp; Build lại Binary</button>
-            </div>
+          <div class="row" style="flex-wrap:wrap;gap:8px">
+            <span id="fw-ver-badge" class="badge info">v0.1.0</span>
+            <span id="fw-status-badge" class="badge">Chưa kiểm tra</span>
+            <button onclick="checkFirmware()">↻ Check for updates</button>
+            <button class="primary" id="fw-update-btn" onclick="runFirmwareUpdate()" disabled>⬆ Update Now</button>
           </div>
         </div>
+        <div class="form-grid" style="margin-bottom:10px">
+          <label class="field" style="grid-column:span 2">Manifest URL (GitHub Releases / repo nội bộ)<input id="fw-manifest-url" class="mono" placeholder="https://github.com/hidenmagic/rusk-proxy/releases/latest/download/manifest.json"></label>
+          <label class="field">Channel
+            <select id="fw-channel">
+              <option value="stable">stable</option>
+              <option value="beta">beta</option>
+            </select>
+          </label>
+          <label class="field">Gói cài đặt
+            <select id="fw-kind">
+              <option value="auto">auto (binary)</option>
+              <option value="bin">binary</option>
+              <option value="deb">.deb (apt)</option>
+              <option value="rpm">.rpm (dnf)</option>
+            </select>
+          </label>
+        </div>
+        <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px">
+          <div id="fw-changelog" class="kpi-sub">Nhấn <strong>Check for updates</strong> để kiểm tra phiên bản mới.</div>
+          <button onclick="saveFirmwareConfig()">Lưu cấu hình Firmware</button>
+        </div>
+        <pre id="fw-log" style="margin:0;padding:10px 12px;border-radius:8px;background:var(--bg);border:1px solid var(--border);font-size:11px;max-height:180px;overflow:auto;color:#cbd5e1;white-space:pre-wrap">Chưa có log cập nhật Firmware. (Trên Linux chạy 1 lần: sudo ./deploy/updater/install-updater.sh)</pre>
       </div>
 
       <div class="card" style="margin-bottom:16px">
@@ -2420,116 +2402,104 @@
       $('set-oidc-badge').textContent = s.oidc_client_secret_set ? 'đã đặt' : 'chưa đặt';
       $('set-oidc-redir').value = s.oidc_redirect_url || '';
       $('set-oidc-domains').value = (s.oidc_allowed_domains || []).join(', ');
-      loadSyncStatus();
+      loadFirmwareStatus();
     }
 
-    async function loadSyncStatus() {
+    let fwLogTimer = null;
+    async function loadFirmwareStatus() {
       try {
-        const d = await fetch('/api/sync/status').then(r => r.json());
+        const d = await fetch('/api/firmware/status').then(r => r.json());
         const c = d.config || {};
         const st = d.status || {};
-        $('sync-mode').value = c.mode || 'none';
-        $('sync-auto').checked = !!c.auto_sync;
-        $('sync-interval').value = c.interval_secs || 60;
-        $('sync-preserve-dash').checked = c.preserve_local_dashboard !== false;
-        $('sync-apps').checked = c.sync_applications !== false;
-        $('sync-peer-url').value = c.peer_url || '';
-        $('sync-peer-key').value = '';
-        $('sync-peer-key-badge').textContent = c.peer_api_key_set ? 'đã đặt' : 'chưa đặt';
-        $('sync-peer-key-badge').className = 'badge ' + (c.peer_api_key_set ? 'ok' : '');
-        $('sync-git-url').value = c.git_repo_url || '';
-        $('sync-git-branch').value = c.git_branch || 'main';
-        $('sync-git-path').value = c.git_config_path || 'config.toml';
-        $('sync-git-token').value = '';
-        $('sync-git-tok-badge').textContent = c.git_token_set ? 'đã đặt' : 'chưa đặt';
-        $('sync-git-tok-badge').className = 'badge ' + (c.git_token_set ? 'ok' : '');
-        $('sync-bin-url').value = c.binary_update_url || '';
-        $('sync-bin-sha').value = c.binary_update_sha256 || '';
-        $('sync-bin-dir').value = c.binary_source_dir || '';
-        $('sync-auto-restart').checked = !!c.auto_restart_on_update;
-
-        const badge = $('sync-status-badge');
-        if (st.running) {
-          badge.textContent = 'Đang chạy...';
-          badge.className = 'badge info';
-        } else if (st.last_sync_ok === true) {
-          badge.textContent = `OK (${st.last_sync_source}) · ${st.total_syncs} lần`;
-          badge.className = 'badge ok';
-        } else if (st.last_sync_ok === false) {
-          badge.textContent = `Lỗi (${st.last_sync_source})`;
-          badge.className = 'badge err';
-        } else {
-          badge.textContent = 'Chưa đồng bộ';
-          badge.className = 'badge';
-        }
-        let msg = st.last_sync_message || '';
-        if (st.last_sync_at) msg += ` · Lúc: ${new Date(st.last_sync_at).toLocaleString()}`;
-        if (st.last_config_sha256) msg += ` · SHA256: ${st.last_config_sha256.slice(0, 12)}...`;
-        if (st.last_binary_message) msg += ` | Binary: ${st.last_binary_message}`;
-        $('sync-status-msg').textContent = msg;
+        $('fw-ver-badge').textContent = 'v' + (st.current_version || '0.1.0');
+        $('fw-manifest-url').value = c.manifest_url || '';
+        $('fw-channel').value = c.channel || 'stable';
+        $('fw-kind').value = c.package_kind || 'auto';
+        renderFirmwareState(st);
+        loadFirmwareLog();
       } catch (_) {}
     }
 
-    async function saveSyncConfig() {
-      const body = {
-        mode: $('sync-mode').value,
-        auto_sync: $('sync-auto').checked,
-        interval_secs: Number($('sync-interval').value) || 60,
-        preserve_local_dashboard: $('sync-preserve-dash').checked,
-        sync_applications: $('sync-apps').checked,
-        peer_url: $('sync-peer-url').value.trim(),
-        peer_api_key: $('sync-peer-key').value.trim(),
-        git_repo_url: $('sync-git-url').value.trim(),
-        git_branch: $('sync-git-branch').value.trim() || 'main',
-        git_config_path: $('sync-git-path').value.trim() || 'config.toml',
-        git_token: $('sync-git-token').value.trim(),
-        binary_update_url: $('sync-bin-url').value.trim(),
-        binary_update_sha256: $('sync-bin-sha').value.trim(),
-        binary_source_dir: $('sync-bin-dir').value.trim(),
-        auto_restart_on_update: $('sync-auto-restart').checked,
-      };
-      const r = await fetch('/api/sync/config', { method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
-      const d = await r.json().catch(() => ({}));
-      if (r.ok) {
-        toast('Đã lưu cấu hình Live Update & Sync');
-        loadSyncStatus();
-      } else {
-        toast(d.error || 'Lỗi lưu cấu hình Sync');
+    function renderFirmwareState(st) {
+      const badge = $('fw-status-badge');
+      const btn = $('fw-update-btn');
+      const cl = $('fw-changelog');
+      if (st.request_pending) {
+        badge.textContent = 'Đang cập nhật...';
+        badge.className = 'badge info';
+        btn.disabled = true;
+      } else if (st.last_error) {
+        badge.textContent = 'Lỗi kiểm tra';
+        badge.className = 'badge err';
+        cl.textContent = st.last_error;
+        btn.disabled = true;
+      } else if (st.update_available && st.latest) {
+        badge.textContent = 'Có bản mới: v' + st.latest.version;
+        badge.className = 'badge warn';
+        cl.innerHTML = `<strong>v${esc(st.latest.version)}</strong> (${esc(st.latest.channel || 'stable')}) — ${esc(st.latest.changelog || 'Không có ghi chú.')}`;
+        btn.disabled = false;
+      } else if (st.latest) {
+        badge.textContent = 'Đã là bản mới nhất';
+        badge.className = 'badge ok';
+        cl.innerHTML = `Phiên bản mới nhất trên repo: <strong>v${esc(st.latest.version)}</strong> (hiện tại: v${esc(st.current_version)}).`;
+        btn.disabled = true;
       }
     }
 
-    async function runSyncPull(source) {
-      await saveSyncConfig();
-      toast(`Đang đồng bộ cấu hình từ ${source}...`);
-      const r = await fetch('/api/sync/pull', {
-        method: 'POST', headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({ source }),
-      });
+    async function saveFirmwareConfig() {
+      const body = {
+        manifest_url: $('fw-manifest-url').value.trim(),
+        channel: $('fw-channel').value,
+        package_kind: $('fw-kind').value,
+      };
+      const r = await fetch('/api/firmware/config', { method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
       const d = await r.json().catch(() => ({}));
-      toast(r.ok ? (d.message || 'Đồng bộ thành công!') : (d.error || 'Đồng bộ thất bại'));
-      loadSyncStatus();
+      toast(r.ok ? 'Đã lưu cấu hình Firmware!' : (d.error || 'Lỗi lưu cấu hình Firmware'));
     }
 
-    async function runBinaryUpdate(mode) {
-      if (!window.confirm(mode === 'url'
-        ? 'Tải binary mới từ URL và thay thế file thực thi hiện tại?'
-        : 'Chạy git pull & cargo build --release rồi thay thế binary hiện tại?')) return;
-      await saveSyncConfig();
-      toast('Đang cập nhật binary...');
-      const r = await fetch('/api/sync/binary-update', {
+    async function checkFirmware() {
+      await saveFirmwareConfig();
+      toast('Đang kiểm tra bản cập nhật...');
+      const r = await fetch('/api/firmware/check', { method: 'POST' });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok) {
+        renderFirmwareState(d);
+        toast(d.update_available ? `Có bản mới v${d.latest.version}!` : 'Đang ở phiên bản mới nhất.');
+      } else {
+        $('fw-status-badge').textContent = 'Lỗi kiểm tra';
+        $('fw-status-badge').className = 'badge err';
+        $('fw-changelog').textContent = d.error || 'Không kiểm tra được manifest.json';
+        toast(d.error || 'Lỗi kiểm tra cập nhật');
+      }
+    }
+
+    async function runFirmwareUpdate() {
+      if (!window.confirm('Cập nhật Rusk Proxy lên phiên bản mới? Hệ thống sẽ kiểm tra SHA-256, sao lưu bản cũ và tự rollback nếu khởi động lỗi.')) return;
+      const r = await fetch('/api/firmware/update', {
         method: 'POST', headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({
-          mode,
-          url: $('sync-bin-url').value.trim() || null,
-          sha256: $('sync-bin-sha').value.trim() || null,
-          source_dir: $('sync-bin-dir').value.trim() || null,
-          branch: $('sync-git-branch').value.trim() || 'main',
-          auto_restart: $('sync-auto-restart').checked,
-        }),
+        body: JSON.stringify({ kind: $('fw-kind').value }),
       });
       const d = await r.json().catch(() => ({}));
-      toast(r.ok ? (d.message || 'Đã cập nhật binary!') : (d.error || 'Cập nhật binary thất bại'));
-      loadSyncStatus();
+      if (r.ok) {
+        toast(d.message || 'Đã gửi yêu cầu cập nhật!');
+        if (fwLogTimer) clearInterval(fwLogTimer);
+        fwLogTimer = setInterval(loadFirmwareLog, 2000);
+        loadFirmwareLog();
+      } else {
+        toast(d.error || 'Không gửi được yêu cầu cập nhật');
+      }
+    }
+
+    async function loadFirmwareLog() {
+      try {
+        const d = await fetch('/api/firmware/log').then(r => r.json());
+        if (d.log) $('fw-log').textContent = d.log;
+        if (!d.pending && fwLogTimer) {
+          clearInterval(fwLogTimer);
+          fwLogTimer = null;
+          loadFirmwareStatus();
+        }
+      } catch (_) {}
     }
 
     async function saveSettings() {
