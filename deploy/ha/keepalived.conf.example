@@ -1,0 +1,33 @@
+# ==============================================================================
+# Rusk Proxy - Keepalived Active-Passive HA Example (VRRP VIP)
+# Place at /etc/keepalived/keepalived.conf on both Proxy Node 1 & Node 2
+# ==============================================================================
+
+vrrp_script chk_rusk_proxy {
+    script "/usr/bin/pkill -0 rusk-proxy"
+    interval 2
+    weight 2
+    fall 2
+    rise 2
+}
+
+vrrp_instance VI_RUSK_PROXY {
+    state MASTER              # Change to BACKUP on Node 2
+    interface eth0            # Match your network interface
+    virtual_router_id 51
+    priority 101              # Change to 100 on Node 2
+    advert_int 1
+
+    authentication {
+        auth_type PASS
+        auth_pass CHANGE_ME_SECRET
+    }
+
+    virtual_ipaddress {
+        192.168.1.100/24      # Shared Virtual IP (VIP)
+    }
+
+    track_script {
+        chk_rusk_proxy
+    }
+}

@@ -1,0 +1,30 @@
+#!/bin/sh
+set -e
+
+if [ "$1" = "configure" ]; then
+    if ! id -u rusk-proxy >/dev/null 2>&1; then
+        useradd --system --no-create-home --shell /usr/sbin/nologin rusk-proxy || true
+    fi
+
+    mkdir -p /var/lib/rusk-proxy/data/acme /etc/rusk-proxy
+    chown -R rusk-proxy:rusk-proxy /var/lib/rusk-proxy
+    chmod 0750 /var/lib/rusk-proxy
+    chown root:rusk-proxy /etc/rusk-proxy || true
+    chmod 0770 /etc/rusk-proxy || true
+
+    if [ -f /etc/rusk-proxy/config.toml ]; then
+        chown root:rusk-proxy /etc/rusk-proxy/config.toml || true
+        chmod 0660 /etc/rusk-proxy/config.toml || true
+    fi
+
+    if command -v setcap >/dev/null 2>&1; then
+        setcap 'cap_net_bind_service=+ep' /usr/bin/rusk-proxy || true
+    fi
+
+    if command -v systemctl >/dev/null 2>&1; then
+        systemctl daemon-reload || true
+    fi
+
+    echo "Rusk Proxy installed. Edit /etc/rusk-proxy/config.toml then run:"
+    echo "  sudo systemctl enable --now rusk-proxy"
+fi

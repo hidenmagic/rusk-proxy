@@ -1,0 +1,178 @@
+mod alerts;
+mod apikeys;
+mod approvals;
+mod apps;
+mod audit;
+mod balancer;
+mod cache;
+mod config;
+mod dashboard;
+mod importer;
+#[cfg(feature = "k8s")]
+mod k8s;
+mod metrics;
+mod nodes;
+mod proxy;
+mod security;
+mod state;
+mod sync;
+mod tls;
+mod users;
+
+use anyhow::Result;
+use balancer::{spawn_healthchecks, BalancerManager};
+use clap::Parser;
+use config::Config;
+use dashmap::DashMap;
+use metrics::Metrics;
+use security::SecurityEngine;
+use state::AppState;
+use std::path::PathBuf;
+use std::sync::{Arc, RwLock};
+use std::time::Duration;
+use tls::{spawn_acme_manager, TlsManager};
+use tracing::info;
+use tracing_subscriber::EnvFilter;
+
+#[derive(Parser, Debug)]
+#[command(name = "rusk-proxy", about = "HAProxy-like Reverse Proxy in Rust")]
+struct Cli {
+    /// Path to TOML configuration file
+    #[arg(short, long, default_value = "config.toml")]
+    config: PathBuf,
+
+    /// Validate configuration and exit
+    #[arg(long)]
+    validate: bool,
+
+    /// Reset password (and unlock) for a user in data/users.json, then exit
+    #[arg(long)]
+    reset_password: Option<String>,
+
+    /// New password to set when using --reset-password
+    #[arg(long)]
+    new_password: Option<String>,
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    tracing_subscriber::fmt()
+        .with_env_filter(
+            EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| EnvFilter::new("rusk_proxy=info,warn")),
+        )
+        .init();
+
+    // Install ring crypto provider for rustls before any TLS/QUIC usage
+    #[allow(deprecated)]
+    let _ = rustls::crypto::ring::default_provider().install_default();
+
+    let cli = Cli::parse();
+
+    if let Some(username) = cli.reset_password {
+        let new_pass = match cli.new_password {
+            Some(p) => p,
+            None => anyhow::bail!("Hãy truyền thêm --new-password <MAT_KHAU_MOI>"),
+        };
+        let store = users::UserStore::new(PathBuf::from("data/users.json"));
+        let u = store.reset_password_cli(&username, &new_pass)?;
+        println!(
+            "Đã đặt lại mật khẩu & mở khoá tài khoản '{}' (role: {}).",
+            u.username, u.role
+        );
+        return Ok(());
+    }
+
+    let cfg = Config::load(&cli.config)?;
+
+    if cli.validate {
+        println!("Configuration '{}' is valid.", cli.config.display());
+        return Ok(());
+    }
+
+    info!(config = %cli.config.display(), "Starting Rusk Proxy v0.1.0");
+
+    let metrics = Arc::new(Metrics::new());
+    let security = Arc::new(SecurityEngine::new(
+        &cfg.security,
+        PathBuf::from(&cfg.global.ban_store_path),
+    ));
+    let balancer = Arc::new(BalancerManager::new(&cfg.backends));
+    let tls_manager = Arc::new(TlsManager::new(&cfg.tls)?);
+    let acme_challenges = Arc::new(DashMap::new());
+    let users = Arc::new(users::UserStore::new(PathBuf::from("data/users.json")));
+    // Bootstrap initial admin from config.toml if users.json is empty
+    users.bootstrap_admin(&cfg.dashboard.admin_user, &cfg.dashboard.admin_password);
+    let audit = Arc::new(audit::AuditLog::new(PathBuf::from("data/audit.jsonl")));
+    let apps = Arc::new(apps::ApplicationStore::new(PathBuf::from("data/applications.json")));
+    let api_keys = Arc::new(apikeys::ApiKeyStore::new(PathBuf::from("data/api_keys.json")));
+    let http_cache = Arc::new(cache::HttpCache::new());
+    let nodes = Arc::new(nodes::NodeRegistry::new(PathBuf::from("data/nodes.json")));
+    let approvals = Arc::new(approvals::ApprovalStore::new(PathBuf::from("data/approvals.json")));
+    let sync_mgr = Arc::new(sync::SyncManager::new());
+
+    let state = AppState {
+        config_path: cli.config,
+        config: Arc::new(RwLock::new(cfg.clone())),
+        metrics: Arc::clone(&metrics),
+        security: Arc::clone(&security),
+        balancer: Arc::clone(&balancer),
+        tls: Arc::clone(&tls_manager),
+        acme_challenges: Arc::clone(&acme_challenges),
+        users: Arc::clone(&users),
+        audit: Arc::clone(&audit),
+        apps: Arc::clone(&apps),
+        api_keys: Arc::clone(&api_keys),
+        cache: Arc::clone(&http_cache),
+        nodes: Arc::clone(&nodes),
+        approvals: Arc::clone(&approvals),
+        sync: Arc::clone(&sync_mgr),
+    };
+
+    // Background metrics sampler (1s tick)
+    let metrics_bg = Arc::clone(&metrics);
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_secs(1));
+        loop {
+            interval.tick().await;
+            metrics_bg.sample_tick();
+        }
+    });
+
+    // Background cleanup for rate-limit buckets & expired bans
+    let security_bg = Arc::clone(&security);
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_secs(60));
+        loop {
+            interval.tick().await;
+            security_bg.cleanup_stale_buckets();
+        }
+    });
+
+    // Background active healthchecks
+    spawn_healthchecks(balancer, Arc::clone(&state.config));
+
+    // Background Let's Encrypt ACME manager
+    spawn_acme_manager(cfg.tls.acme.clone(), Arc::clone(&tls_manager), acme_challenges);
+
+    // Background TLS certificate expiry monitor (30 / 14 / 7 days webhook alerts)
+    tls::spawn_tls_expiry_monitor(tls_manager, Arc::clone(&state.config));
+
+    // Background live config sync scheduler (Peer / GitOps)
+    sync::spawn_sync_scheduler(state.clone());
+
+    // Background Kubernetes Service & Ingress auto-discovery (when compiled with --features k8s)
+    #[cfg(feature = "k8s")]
+    k8s::spawn_k8s_watcher(state.clone());
+
+    // Dashboard & Admin API
+    dashboard::spawn_dashboard(state.clone())?;
+
+    // Reverse proxy listeners (HTTP, HTTPS/H2, HTTP/3 QUIC)
+    proxy::spawn_listeners(state)?;
+
+    info!("Rusk Proxy is running. Press Ctrl+C to stop.");
+    tokio::signal::ctrl_c().await?;
+    info!("Shutting down Rusk Proxy...");
+    Ok(())
+}

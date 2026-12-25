@@ -1,0 +1,117 @@
+[package]
+name = "rusk-proxy"
+version = "0.1.0"
+edition = "2021"
+description = "High-performance HAProxy-like reverse proxy in Rust with HTTP/1.1, HTTP/2, HTTP/3, TLS/ACME, Healthcheck, WAF, Rate Limit, IP Ban, and Web Dashboard"
+
+[features]
+default = []
+k8s = ["dep:kube", "dep:k8s-openapi"]
+
+[dependencies]
+tokio = { version = "1", features = ["full"] }
+hyper = { version = "1", features = ["full"] }
+hyper-util = { version = "0.1", features = ["full"] }
+hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "http2", "ring", "webpki-tokio", "tls12"] }
+http = "1"
+http-body-util = "0.1"
+bytes = "1"
+futures-util = "0.3"
+axum = "0.8"
+
+# TLS & certificates
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
+rustls-pemfile = "2"
+rustls-pki-types = "1"
+rcgen = "0.13"
+
+# HTTP/3 (QUIC)
+quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring", "log"] }
+h3 = "0.0.8"
+h3-quinn = "0.0.10"
+
+# ACME (Let's Encrypt)
+instant-acme = { version = "0.7", default-features = false, features = ["hyper-rustls", "ring"] }
+
+# Config & Serialization
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+clap = { version = "4", features = ["derive"] }
+
+# Concurrency, Security & Networking
+dashmap = "6"
+regex = "1"
+ipnet = "2"
+url = "2"
+ring = "0.17"
+base64 = "0.22"
+maxminddb = "0.24"
+flate2 = "1"
+x509-parser = "0.16"
+sysinfo = "0.33"
+anyhow = "1"
+kube = { version = "0.98", optional = true, default-features = false, features = ["runtime", "client", "rustls-tls"] }
+k8s-openapi = { version = "0.24", optional = true, features = ["v1_31"] }
+chrono = { version = "0.4", features = ["serde"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[package.metadata.deb]
+maintainer = "Rusk Proxy Maintainers <admin@example.com>"
+copyright = "2026, Rusk Proxy"
+license-file = ["README.md", "0"]
+extended-description = "High-performance HAProxy-like reverse proxy in Rust with HTTP/1.1, HTTP/2, HTTP/3, TCP/UDP L4, TLS/ACME, Healthcheck, WAF, Rate Limit, IP Ban, and Web Dashboard."
+depends = "$auto, ca-certificates"
+section = "net"
+priority = "optional"
+conf-files = ["/etc/rusk-proxy/config.toml"]
+assets = [
+    ["target/release/rusk-proxy", "usr/bin/rusk-proxy", "755"],
+    ["config.toml", "etc/rusk-proxy/config.toml", "660"],
+    ["deploy/packaging/rusk-proxy.service", "lib/systemd/system/rusk-proxy.service", "644"],
+]
+maintainer-scripts = "deploy/packaging/"
+systemd-units = { enable = false, start = false }
+
+[package.metadata.generate-rpm]
+assets = [
+    { source = "target/release/rusk-proxy", dest = "/usr/bin/rusk-proxy", mode = "755" },
+    { source = "config.toml", dest = "/etc/rusk-proxy/config.toml", mode = "660", config = "noreplace" },
+    { source = "deploy/packaging/rusk-proxy.service", dest = "/usr/lib/systemd/system/rusk-proxy.service", mode = "644" },
+]
+post_install_script = """
+if ! id -u rusk-proxy >/dev/null 2>&1; then
+  useradd --system --no-create-home --shell /sbin/nologin rusk-proxy || true
+fi
+mkdir -p /var/lib/rusk-proxy/data/acme /etc/rusk-proxy
+chown -R rusk-proxy:rusk-proxy /var/lib/rusk-proxy
+chmod 0750 /var/lib/rusk-proxy
+chown root:rusk-proxy /etc/rusk-proxy || true
+chmod 0770 /etc/rusk-proxy || true
+if [ -f /etc/rusk-proxy/config.toml ]; then
+  chown root:rusk-proxy /etc/rusk-proxy/config.toml || true
+  chmod 0660 /etc/rusk-proxy/config.toml || true
+fi
+if command -v setcap >/dev/null 2>&1; then
+  setcap 'cap_net_bind_service=+ep' /usr/bin/rusk-proxy || true
+fi
+if command -v systemctl >/dev/null 2>&1; then
+  systemctl daemon-reload || true
+fi
+echo "Rusk Proxy installed. Edit /etc/rusk-proxy/config.toml then run:"
+echo "  systemctl enable --now rusk-proxy"
+"""
+pre_uninstall_script = """
+if [ "$1" = "0" ] && command -v systemctl >/dev/null 2>&1; then
+  systemctl stop rusk-proxy || true
+  systemctl disable rusk-proxy || true
+fi
+"""
+post_uninstall_script = """
+if command -v systemctl >/dev/null 2>&1; then
+  systemctl daemon-reload || true
+fi
+"""
+

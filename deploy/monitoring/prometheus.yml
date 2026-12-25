@@ -1,0 +1,11 @@
+global:
+  scrape_interval: 5s
+
+scrape_configs:
+  - job_name: "rusk-proxy"
+    metrics_path: "/metrics"
+    # If Dashboard auth is enabled, create a viewer API Key in Rusk Proxy and set:
+    # authorization:
+    #   credentials: "rk_live_YOUR_VIEWER_API_KEY"
+    static_configs:
+      - targets: ["127.0.0.1:9090"]

@@ -1,0 +1,74 @@
+{
+  "title": "Rusk Proxy — Enterprise Overview",
+  "tags": ["rusk-proxy", "reverse-proxy", "waf"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Current RPS",
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
+      "targets": [{ "expr": "rusk_current_rps", "legendFormat": "RPS" }]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Active Connections",
+      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
+      "targets": [{ "expr": "rusk_active_connections", "legendFormat": "Conns" }]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Error Rate (5xx %)",
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
+      "targets": [{ "expr": "rusk_error_rate_percent", "legendFormat": "Error %" }]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Backends Healthy",
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
+      "targets": [{ "expr": "rusk_backends_healthy", "legendFormat": "Healthy" }]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Latency (Avg / P95 / P99 ms)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
+      "targets": [
+        { "expr": "rusk_avg_latency_ms", "legendFormat": "Avg" },
+        { "expr": "rusk_p95_latency_ms", "legendFormat": "P95" },
+        { "expr": "rusk_p99_latency_ms", "legendFormat": "P99" }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Security Blocks (WAF / Rate Limit / IP Ban)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
+      "targets": [
+        { "expr": "rate(rusk_security_blocks_total{type=\"waf\"}[1m])", "legendFormat": "WAF/s" },
+        { "expr": "rate(rusk_security_blocks_total{type=\"rate_limit\"}[1m])", "legendFormat": "RateLimit/s" },
+        { "expr": "rate(rusk_security_blocks_total{type=\"ip_ban\"}[1m])", "legendFormat": "IPBan/s" }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Node CPU %",
+      "gridPos": { "h": 6, "w": 12, "x": 0, "y": 12 },
+      "targets": [{ "expr": "rusk_node_cpu_percent", "legendFormat": "CPU %" }]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Node Memory Used (MB)",
+      "gridPos": { "h": 6, "w": 12, "x": 12, "y": 12 },
+      "targets": [{ "expr": "rusk_node_memory_used_mb", "legendFormat": "Used MB" }]
+    }
+  ]
+}

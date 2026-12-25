@@ -1,0 +1,32 @@
+---
+# Rusk Proxy - Example Ansible Playbook for Automated Deployment
+- name: Deploy Rusk Proxy
+  hosts: proxy_nodes
+  become: true
+  vars:
+    rusk_config_src: "../config.toml"
+    rusk_config_dest: "/etc/rusk-proxy/config.toml"
+  tasks:
+    - name: Ensure config directory exists
+      ansible.builtin.file:
+        path: /etc/rusk-proxy
+        state: directory
+        mode: "0750"
+
+    - name: Deploy config.toml
+      ansible.builtin.copy:
+        src: "{{ rusk_config_src }}"
+        dest: "{{ rusk_config_dest }}"
+        mode: "0640"
+      register: cfg_update
+
+    - name: Validate configuration before restarting
+      ansible.builtin.command: "/usr/local/bin/rusk-proxy --config {{ rusk_config_dest }} --validate"
+      changed_when: false
+
+    - name: Restart rusk-proxy service on config change
+      ansible.builtin.systemd:
+        name: rusk-proxy
+        state: restarted
+        enabled: true
+      when: cfg_update.changed

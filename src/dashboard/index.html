@@ -1,0 +1,2622 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rusk Proxy — Monitoring Dashboard</title>
+  <style>
+    :root {
+      --bg: #0b0f19;
+      --panel: #111827;
+      --panel-2: #172033;
+      --border: #243047;
+      --text: #e5e7eb;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --purple: #a78bfa;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+      min-height: 100vh;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 16px 24px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--green); box-shadow: 0 0 10px var(--green); }
+    .badge {
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--muted);
+    }
+    .badge.ok { color: var(--green); border-color: rgba(34,197,94,.4); background: rgba(34,197,94,.1); }
+    .badge.warn { color: var(--amber); border-color: rgba(245,158,11,.4); background: rgba(245,158,11,.1); }
+    .badge.err { color: var(--red); border-color: rgba(239,68,68,.4); background: rgba(239,68,68,.1); }
+    .badge.info { color: var(--accent); border-color: rgba(56,189,248,.4); background: rgba(56,189,248,.1); }
+    .header-actions { display: flex; gap: 10px; align-items: center; }
+    button {
+      cursor: pointer;
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 7px 14px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 500;
+    }
+    button:hover { border-color: var(--accent); }
+    button.primary { background: var(--accent); color: #0b0f19; border-color: var(--accent); font-weight: 600; }
+    button.danger { background: rgba(239,68,68,.15); color: var(--red); border-color: rgba(239,68,68,.4); }
+    nav.tabs {
+      display: flex;
+      gap: 6px;
+      padding: 12px 24px 0;
+      border-bottom: 1px solid var(--border);
+      background: var(--panel);
+      overflow-x: auto;
+    }
+    nav.tabs button {
+      border: none;
+      border-bottom: 2px solid transparent;
+      border-radius: 0;
+      background: transparent;
+      color: var(--muted);
+      padding: 10px 14px;
+    }
+    nav.tabs button.active {
+      color: var(--accent);
+      border-bottom-color: var(--accent);
+    }
+    main { max-width: 1380px; margin: 0 auto; padding: 20px 24px 48px; }
+    .grid { display: grid; gap: 16px; }
+    .grid.cols-4 { grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+    .grid.cols-2 { grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+    }
+    .card h3 { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 10px; }
+    .kpi { font-size: 28px; font-weight: 700; }
+    .kpi-sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; font-size: 12px; }
+    tr:last-child td { border-bottom: none; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+    .hidden { display: none !important; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    input, select, textarea {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 13px;
+    }
+    textarea { width: 100%; min-height: 110px; font-family: ui-monospace, monospace; font-size: 12px; }
+    label.toggle { display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 13px; }
+    .chart-wrap { width: 100%; height: 180px; }
+    .bar-group { display: flex; flex-direction: column; gap: 8px; }
+    .bar-item { display: grid; grid-template-columns: 75px 1fr 60px; align-items: center; gap: 8px; font-size: 12px; }
+    .bar-track { height: 10px; background: var(--bg); border-radius: 999px; overflow: hidden; border: 1px solid var(--border); }
+    .bar-fill { height: 100%; border-radius: 999px; }
+    .subnav { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+    .subnav button {
+      background: var(--panel); border: 1px solid var(--border); color: var(--muted);
+      padding: 8px 14px; border-radius: 10px; font-size: 13px; display: flex; align-items: center; gap: 6px;
+    }
+    .subnav button.active {
+      background: rgba(56,189,248,.12); color: var(--accent); border-color: rgba(56,189,248,.5); font-weight: 600;
+    }
+    .split { display: grid; grid-template-columns: 270px 1fr; gap: 16px; align-items: start; }
+    @media (max-width: 900px) { .split { grid-template-columns: 1fr; } }
+    .list-item {
+      display: flex; flex-direction: column; gap: 3px; width: 100%; text-align: left;
+      background: var(--bg); border: 1px solid var(--border); border-radius: 10px;
+      padding: 10px 12px; margin-bottom: 8px; cursor: pointer;
+    }
+    .list-item:hover { border-color: #3b4f73; }
+    .list-item.active { border-color: var(--accent); background: rgba(56,189,248,.08); }
+    .list-item-title { font-weight: 600; font-size: 13px; color: var(--text); display: flex; justify-content: space-between; align-items: center; }
+    .list-item-sub { font-size: 11px; color: var(--muted); font-family: ui-monospace, monospace; }
+    .flow-strip {
+      display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+      background: var(--bg); border: 1px dashed var(--border); border-radius: 10px;
+      padding: 10px 14px; margin-bottom: 14px; font-size: 12px; color: var(--muted);
+    }
+    .flow-node { padding: 4px 10px; border-radius: 6px; background: var(--panel-2); color: var(--text); font-weight: 600; border: 1px solid var(--border); }
+    .field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+    .field input, .field select { width: 100%; }
+    .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
+    .save-bar {
+      position: sticky; bottom: 16px; margin-top: 16px;
+      display: flex; justify-content: space-between; align-items: center; gap: 12px;
+      background: rgba(17,24,39,.95); backdrop-filter: blur(8px);
+      border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px;
+      box-shadow: 0 8px 30px rgba(0,0,0,.45);
+    }
+    .save-bar.dirty { border-color: var(--amber); }
+    #toast {
+      position: fixed; bottom: 20px; right: 20px; padding: 10px 16px; border-radius: 8px;
+      background: var(--panel-2); border: 1px solid var(--accent); font-size: 13px; display: none; z-index: 99;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span class="dot"></span>
+      <span>Rusk Proxy</span>
+      <span class="badge info">H1 / H2 / H3</span>
+      <span class="badge" id="uptime-badge">Uptime: 0s</span>
+    </div>
+    <div class="header-actions">
+      <span class="badge ok" id="waf-badge">WAF: ON</span>
+      <span class="badge ok" id="rl-badge">Rate Limit: ON</span>
+      <a href="/metrics" target="_blank" style="text-decoration:none"><button type="button">/metrics</button></a>
+      <a href="/docs" target="_blank" style="text-decoration:none"><button type="button">API Docs</button></a>
+      <button onclick="reloadConfig()">↻ Reload</button>
+      <button id="logout-btn" class="hidden" onclick="doLogout()">Đăng xuất</button>
+    </div>
+  </header>
+
+  <!-- INITIAL ADMIN SETUP OVERLAY -->
+  <div id="setup-overlay" class="hidden" style="position:fixed;inset:0;background:rgba(11,15,25,.97);z-index:210;display:flex;align-items:center;justify-content:center">
+    <div class="card" style="width:380px;max-width:92vw">
+      <h3 style="font-size:16px;color:var(--text);margin-bottom:6px">Thiết lập tài khoản Admin lần đầu</h3>
+      <p class="kpi-sub" style="margin-bottom:14px">Hệ thống chưa có tài khoản quản trị. Hãy tạo Admin để bảo mật Dashboard trước khi sử dụng.</p>
+      <div class="grid" style="gap:10px">
+        <input id="setup-user" placeholder="Username (VD: admin)" value="admin" />
+        <input id="setup-name" placeholder="Họ tên (VD: System Administrator)" value="System Administrator" />
+        <input id="setup-email" type="email" placeholder="Email (tuỳ chọn)" />
+        <input id="setup-pass" type="password" placeholder="Mật khẩu (tối thiểu 6 ký tự)" />
+        <input id="setup-pass2" type="password" placeholder="Nhập lại mật khẩu" onkeydown="if(event.key==='Enter')doSetupAdmin()" />
+        <div id="setup-err" style="color:var(--red);font-size:12px"></div>
+        <button class="primary" onclick="doSetupAdmin()">Tạo Admin &amp; Đăng nhập</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- LOGIN OVERLAY -->
+  <div id="login-overlay" class="hidden" style="position:fixed;inset:0;background:rgba(11,15,25,.95);z-index:200;display:flex;align-items:center;justify-content:center">
+    <div class="card" style="width:360px;max-width:92vw">
+      <h3 style="font-size:16px;color:var(--text);margin-bottom:6px">Đăng nhập Rusk Proxy</h3>
+      <p class="kpi-sub" style="margin-bottom:14px">Nhập tài khoản admin hoặc Bearer token.</p>
+      <div class="grid" style="gap:10px">
+        <input id="login-user" placeholder="Username (mặc định: admin)" value="admin" />
+        <input id="login-pass" type="password" placeholder="Password / Auth Token" onkeydown="if(event.key==='Enter')doLogin()" />
+        <div id="login-err" style="color:var(--red);font-size:12px"></div>
+        <button class="primary" onclick="doLogin()">Đăng nhập</button>
+      </div>
+    </div>
+  </div>
+
+  <nav class="tabs">
+    <button class="active" data-tab="overview">Tổng quan</button>
+    <button data-tab="apps">Applications</button>
+    <button data-tab="routing">IP / Frontend / Backend</button>
+    <button data-tab="import">Import HAProxy / Nginx</button>
+    <button data-tab="backends">Healthcheck</button>
+    <button data-tab="security">WAF & Rate Limit</button>
+    <button data-tab="bans">IP Ban & GeoIP</button>
+    <button data-tab="tls">TLS &amp; Let's Encrypt</button>
+    <button data-tab="users">Quản trị Users</button>
+    <button data-tab="events">Security Events</button>
+    <button data-tab="audit">Audit &amp; Rollback</button>
+    <button data-tab="settings">Cấu hình hệ thống</button>
+    <button data-tab="logs">Access Logs</button>
+  </nav>
+
+  <main>
+    <!-- OVERVIEW -->
+    <section id="tab-overview">
+      <div class="grid cols-4" style="margin-bottom:16px">
+        <div class="card"><h3>Total Requests</h3><div class="kpi" id="kpi-total">0</div><div class="kpi-sub" id="kpi-rps">0 req/s hiện tại</div></div>
+        <div class="card"><h3>Active Connections</h3><div class="kpi" id="kpi-active">0</div><div class="kpi-sub" id="kpi-latency">Avg: 0 ms | P95: 0 | P99: 0</div></div>
+        <div class="card"><h3>Blocked Threats</h3><div class="kpi" style="color:var(--red)" id="kpi-blocked">0</div><div class="kpi-sub" id="kpi-blocked-sub">WAF: 0 | RL: 0 | Ban: 0</div></div>
+        <div class="card"><h3>Backends Healthy</h3><div class="kpi" style="color:var(--green)" id="kpi-health">0 / 0</div><div class="kpi-sub" id="kpi-bans">Active IP bans: 0 • Err: 0%</div></div>
+      </div>
+      <div class="grid cols-4" style="margin-bottom:16px">
+        <div class="card"><h3>Error Rate (5xx)</h3><div class="kpi" id="kpi-err-rate">0%</div><div class="kpi-sub">Tỷ lệ lỗi upstream</div></div>
+        <div class="card"><h3>Node CPU</h3><div class="kpi" id="kpi-cpu">0%</div><div class="kpi-sub">Toàn hệ thống</div></div>
+        <div class="card"><h3>Node Memory</h3><div class="kpi" id="kpi-mem">0 MB</div><div class="kpi-sub" id="kpi-mem-sub">/ 0 MB</div></div>
+        <div class="card"><h3>Bandwidth</h3><div class="kpi" id="kpi-bw">0 KB</div><div class="kpi-sub" id="kpi-bw-sub">In: 0 | Out: 0</div></div>
+      </div>
+
+      <div class="grid cols-2" style="margin-bottom:16px">
+        <div class="card">
+          <div class="row" style="justify-content:space-between;margin-bottom:10px">
+            <h3 style="margin:0">Lưu lượng Real-time (<span id="chart-range-label">60s</span> gần nhất)</h3>
+            <div class="row" style="gap:4px" id="chart-range-btns">
+              <button class="primary" data-range="60" onclick="setChartRange(60,'60s')" style="padding:3px 8px;font-size:11px">60s</button>
+              <button data-range="300" onclick="setChartRange(300,'5m')" style="padding:3px 8px;font-size:11px">5m</button>
+              <button data-range="900" onclick="setChartRange(900,'15m')" style="padding:3px 8px;font-size:11px">15m</button>
+              <button data-range="1800" onclick="setChartRange(1800,'30m')" style="padding:3px 8px;font-size:11px">30m</button>
+              <button data-range="3600" onclick="setChartRange(3600,'1h')" style="padding:3px 8px;font-size:11px">1h</button>
+            </div>
+          </div>
+          <div class="chart-wrap">
+            <svg id="rps-chart" viewBox="0 0 600 160" width="100%" height="100%"></svg>
+          </div>
+          <div class="kpi-sub"><span style="color:var(--accent)">● RPS</span> &nbsp; <span style="color:var(--red)">● Blocked/s</span></div>
+        </div>
+        <div class="card">
+          <h3>Phân bổ Giao thức & Status Code</h3>
+          <div class="bar-group" id="proto-bars" style="margin-bottom:16px"></div>
+          <div class="bar-group" id="status-bars"></div>
+        </div>
+      </div>
+
+      <div class="grid cols-2">
+        <div class="card">
+          <h3>Listeners (IP Binding)</h3>
+          <table>
+            <thead><tr><th>Name</th><th>Bind</th><th>Protocol</th><th>Features</th></tr></thead>
+            <tbody id="listeners-table"></tbody>
+          </table>
+        </div>
+        <div class="card">
+          <h3>Routes</h3>
+          <table>
+            <thead><tr><th>Name</th><th>Host</th><th>Path</th><th>Backend</th></tr></thead>
+            <tbody id="routes-table"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="grid cols-2" style="margin-top:16px">
+        <div class="card">
+          <h3>Chứng chỉ TLS sắp hết hạn</h3>
+          <div id="ov-expiring-certs" class="kpi-sub">Đang kiểm tra...</div>
+        </div>
+        <div class="card">
+          <h3>Thay đổi cấu hình gần đây (Audit)</h3>
+          <div id="ov-recent-changes" class="kpi-sub">Chưa có thay đổi nào.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- APPLICATIONS CRUD -->
+    <section id="tab-apps" class="hidden">
+      <div class="card" style="margin-bottom:16px">
+        <div class="row" style="justify-content:space-between;margin-bottom:10px">
+          <h3>Quản lý Applications (CRUD / Clone / Export / Import)</h3>
+          <div class="row">
+            <button onclick="exportAllApps()">Export JSON</button>
+            <button onclick="importAppsPrompt()">Import JSON</button>
+          </div>
+        </div>
+        <div class="form-grid" style="background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:12px">
+          <label class="field">Tên ứng dụng<input id="app-name" placeholder="My Web App"></label>
+          <label class="field">Môi trường<select id="app-env"><option value="production">production</option><option value="staging">staging</option><option value="development">development</option></select></label>
+          <label class="field">Domains (cách nhau dấu phẩy)<input id="app-domains" placeholder="app.example.com, www.example.com"></label>
+          <label class="field">Backend Pool<input id="app-pool" placeholder="default_pool"></label>
+          <label class="field">Owner<input id="app-owner" placeholder="team-platform"></label>
+          <label class="field">Tags (cách nhau dấu phẩy)<input id="app-tags" placeholder="web, public"></label>
+          <label class="field">Mô tả<input id="app-desc" placeholder="Mô tả ngắn"></label>
+          <div style="display:flex;align-items:flex-end"><button class="primary" style="width:100%" onclick="createApp()">+ Tạo Application</button></div>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Danh sách Applications</h3>
+        <table>
+          <thead><tr><th>Tên</th><th>Env</th><th>Domains</th><th>Backend</th><th>Owner / Tags</th><th>Trạng thái</th><th></th></tr></thead>
+          <tbody id="apps-table"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ROUTING (SCIENTIFIC MASTER-DETAIL HAPROXY WORKSPACE) -->
+    <section id="tab-routing" class="hidden">
+      <div class="flow-strip">
+        <span class="flow-node">Client</span><span>→</span>
+        <span class="flow-node" style="color:var(--accent)">1. Frontend / Bind</span><span>→</span>
+        <span class="flow-node" style="color:var(--purple)">2. ACL &amp; use_backend</span><span>→</span>
+        <span class="flow-node" style="color:var(--green)">3. Backend Pool</span><span>→</span>
+        <span class="flow-node">4. Headers &amp; Rewrite</span>
+      </div>
+
+      <div class="subnav" id="routing-subnav">
+        <button class="active" data-sub="frontends" onclick="switchRoutingSub('frontends')">1. Frontends &amp; Bind</button>
+        <button data-sub="acls" onclick="switchRoutingSub('acls')">2. ACL &amp; Routing Rules</button>
+        <button data-sub="backends" onclick="switchRoutingSub('backends')">3. Backend Pools</button>
+        <button data-sub="headers" onclick="switchRoutingSub('headers')">4. Headers &amp; Rewrite</button>
+      </div>
+
+      <!-- SUB 1: FRONTENDS -->
+      <div id="rsub-frontends" class="split">
+        <div class="card">
+          <div class="row" style="justify-content:space-between;margin-bottom:10px">
+            <h3 style="margin:0">Frontends</h3>
+            <button onclick="addListenerRow()">+ Mới</button>
+          </div>
+          <div id="fe-sidebar"></div>
+        </div>
+        <div class="card" id="fe-detail"></div>
+      </div>
+
+      <!-- SUB 2: ACL & RULES -->
+      <div id="rsub-acls" class="split hidden">
+        <div class="card">
+          <div class="row" style="justify-content:space-between;margin-bottom:10px">
+            <h3 style="margin:0">Chọn Frontend</h3>
+          </div>
+          <div id="acl-fe-sidebar"></div>
+        </div>
+        <div id="acl-detail" class="grid" style="gap:16px"></div>
+      </div>
+
+      <!-- SUB 3: BACKEND POOLS -->
+      <div id="rsub-backends" class="split hidden">
+        <div class="card">
+          <div class="row" style="justify-content:space-between;margin-bottom:10px">
+            <h3 style="margin:0">Backend Pools</h3>
+            <button onclick="addBackendPool()">+ Mới</button>
+          </div>
+          <div id="be-sidebar"></div>
+        </div>
+        <div class="card" id="be-detail"></div>
+      </div>
+
+      <!-- SUB 4: HEADERS & REWRITE -->
+      <div id="rsub-headers" class="split hidden">
+        <div class="card">
+          <h3 style="margin-bottom:10px">Chọn Frontend</h3>
+          <div id="hdr-fe-sidebar"></div>
+        </div>
+        <div id="hdr-detail" class="grid" style="gap:16px"></div>
+      </div>
+
+      <div class="save-bar" id="routing-save-bar">
+        <div class="row">
+          <span class="badge ok" id="routing-dirty-badge">Đã đồng bộ với config.toml</span>
+          <span class="kpi-sub">ACL / Rules / Backends áp dụng ngay; đổi IP/Port cần restart.</span>
+        </div>
+        <div class="row">
+          <button onclick="loadRouting()">Hoàn tác</button>
+          <button class="primary" onclick="saveRouting()">Lưu &amp; Áp dụng</button>
+        </div>
+      </div>
+</section>
+
+    <!-- IMPORT HAPROXY / NGINX -->
+    <section id="tab-import" class="hidden">
+      <div class="card" style="margin-bottom:16px">
+        <div class="row" style="justify-content:space-between;margin-bottom:12px">
+          <h3>Import cấu hình HAProxy / Nginx</h3>
+          <div class="row">
+            <select id="import-format">
+              <option value="auto">Tự nhận diện (Auto)</option>
+              <option value="haproxy">HAProxy (.cfg)</option>
+              <option value="nginx">Nginx (.conf)</option>
+            </select>
+            <select id="import-mode">
+              <option value="merge">Merge (gộp vào cấu hình hiện tại)</option>
+              <option value="replace">Replace (thay thế toàn bộ)</option>
+            </select>
+            <input type="file" id="import-file" accept=".cfg,.conf,.txt" onchange="loadImportFile(this)" style="max-width:220px" />
+          </div>
+        </div>
+        <textarea id="import-content" style="min-height:220px;margin-bottom:12px" placeholder="Dán nội dung haproxy.cfg hoặc nginx.conf vào đây..."></textarea>
+        <div class="row">
+          <button onclick="previewImport()">Xem trước (Preview)</button>
+          <button class="primary" onclick="applyImport()">Import &amp; Lưu vào config.toml</button>
+        </div>
+      </div>
+
+      <div id="import-preview-card" class="card hidden">
+        <h3>Kết quả phân tích (<span id="import-detected-fmt"></span>)</h3>
+        <div id="import-warnings" style="color:var(--amber);font-size:13px;margin-bottom:10px"></div>
+        <pre id="import-preview-json" class="mono" style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:12px;max-height:360px;overflow:auto"></pre>
+      </div>
+</section>
+
+    <!-- BACKENDS -->
+    <section id="tab-backends" class="hidden">
+      <div class="card" style="margin-bottom:16px">
+        <div class="row" style="justify-content:space-between;margin-bottom:10px">
+          <h3 style="margin:0">Tổng quan Healthcheck (Rút gọn)</h3>
+          <span class="badge" id="hc-summary-badge">0 pool</span>
+        </div>
+        <table>
+          <thead><tr><th>Backend Pool</th><th>Thuật toán</th><th>Healthcheck</th><th>Healthy / Total</th><th>Active</th><th>Requests</th><th>Latency TB</th><th>Trạng thái</th></tr></thead>
+          <tbody id="hc-summary-table"></tbody>
+        </table>
+      </div>
+      <h3 style="font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin:0 0 10px 4px">Chi tiết từng Server</h3>
+      <div id="backends-container" class="grid"></div>
+</section>
+
+    <!-- SECURITY -->
+    <section id="tab-security" class="hidden">
+      <div class="grid cols-2">
+        <div class="card">
+          <h3>WAF Settings</h3>
+          <div class="grid" style="gap:10px">
+            <label class="toggle"><input type="checkbox" id="waf-enabled"> Bật WAF</label>
+            <div class="row">
+              <span style="font-size:13px;color:var(--muted)">Chế độ:</span>
+              <select id="waf-mode"><option value="block">Block (chặn 403)</option><option value="detect">Detect (chỉ ghi log)</option></select>
+            </div>
+            <label class="toggle"><input type="checkbox" id="waf-sqli"> Chặn SQL Injection</label>
+            <label class="toggle"><input type="checkbox" id="waf-xss"> Chặn XSS</label>
+            <label class="toggle"><input type="checkbox" id="waf-lfi"> Chặn Path Traversal / LFI</label>
+            <label class="toggle"><input type="checkbox" id="waf-cmd"> Chặn Command Injection / Log4j</label>
+            <label class="toggle"><input type="checkbox" id="waf-bots"> Chặn Bad Bots / Scanners</label>
+            <div class="row">
+              <label style="font-size:12px;color:var(--muted)">Max URI Length <input type="number" id="waf-max-uri" style="width:100px"></label>
+              <label style="font-size:12px;color:var(--muted)">Max Headers <input type="number" id="waf-max-hdr" style="width:100px"></label>
+            </div>
+            <label style="font-size:12px;color:var(--muted)">Custom Regex Block Rules (mỗi dòng 1 regex)</label>
+            <textarea id="waf-custom" placeholder="(?i)/wp-admin"></textarea>
+            <label style="font-size:12px;color:var(--muted)">WAF Exception Paths (bỏ qua kiểm tra WAF, mỗi dòng 1 prefix)</label>
+            <textarea id="waf-exceptions" style="min-height:70px" placeholder="/webhook/stripe&#10;/healthz"></textarea>
+            <div><button class="primary" onclick="saveWaf()">Lưu cấu hình WAF</button></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Rate Limiting & Auto-Ban</h3>
+          <div class="grid" style="gap:12px">
+            <label class="toggle"><input type="checkbox" id="rl-enabled"> Bật Rate Limit</label>
+            <label style="font-size:13px">Requests / Window: <input type="number" id="rl-req" style="width:110px"></label>
+            <label style="font-size:13px">Window (giây): <input type="number" id="rl-win" style="width:110px"></label>
+            <label style="font-size:13px">Auto-ban sau số lần vượt ngưỡng: <input type="number" id="rl-strikes" style="width:110px"></label>
+            <label style="font-size:13px">Thời gian ban (giây): <input type="number" id="rl-duration" style="width:110px"></label>
+            <label style="font-size:13px">Max Concurrent Conns / IP (0 = ∞): <input type="number" id="rl-max-conns" style="width:110px"></label>
+            <div><button class="primary" onclick="saveRateLimit()">Lưu Rate Limit</button></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-top:16px">
+        <h3>Webhook Alerts (Slack / Discord / Telegram Relay / JSON)</h3>
+        <div class="grid" style="gap:10px;max-width:680px">
+          <label class="toggle"><input type="checkbox" id="alert-enabled"> Bật gửi cảnh báo Webhook</label>
+          <input id="alert-url" placeholder="https://hooks.slack.com/services/... hoặc Discord webhook URL" />
+          <div class="row">
+            <label class="toggle"><input type="checkbox" id="alert-down"> Cảnh báo khi Backend DOWN / Recovered</label>
+            <label class="toggle"><input type="checkbox" id="alert-waf"> Cảnh báo khi WAF chặn request</label>
+          </div>
+          <div class="row">
+            <button class="primary" onclick="saveAlerts()">Lưu Webhook Alerts</button>
+            <button onclick="testAlert()">Gửi cảnh báo thử</button>
+          </div>
+        </div>
+      </div>
+</section>
+
+    <!-- BANS & GEOIP -->
+    <section id="tab-bans" class="hidden">
+      <div class="card" style="margin-bottom:16px">
+        <h3>Top IP có lưu lượng / tốc độ request cao nhất (60s gần nhất)</h3>
+        <table>
+          <thead><tr><th>IP</th><th>Quốc gia</th><th>Tổng req</th><th>Req/phút</th><th>Req/giây</th><th>Bị chặn</th><th>Lần cuối</th><th></th></tr></thead>
+          <tbody id="top-ips-table"></tbody>
+        </table>
+      </div>
+
+      <div class="grid cols-2" style="margin-bottom:16px">
+        <div class="card">
+          <h3>Chặn theo Quốc gia (GeoIP) & Danh sách CIDR</h3>
+          <div class="grid" style="gap:10px">
+            <label class="toggle"><input type="checkbox" id="geo-enabled"> Bật IP Ban & GeoIP Blocking</label>
+            <label style="font-size:12px;color:var(--muted)">Mã quốc gia chặn (ISO 2 ký tự, cách nhau dấu phẩy — ví dụ: CN, RU, KP)
+              <input id="geo-countries" style="width:100%;margin-top:4px" placeholder="CN, RU, KP" />
+            </label>
+            <label style="font-size:12px;color:var(--muted)">Allowlist IP/CIDR (không bao giờ bị chặn, mỗi dòng 1 mục)
+              <textarea id="geo-allowlist" style="min-height:70px;margin-top:4px"></textarea>
+            </label>
+            <label style="font-size:12px;color:var(--muted)">Denylist IP/CIDR (chặn tĩnh, mỗi dòng 1 mục)
+              <textarea id="geo-denylist" style="min-height:70px;margin-top:4px"></textarea>
+            </label>
+            <label style="font-size:12px;color:var(--muted)">Custom GeoIP Rules (mỗi dòng: <code>CIDR=COUNTRY</code>, ngoài header CF-IPCountry / X-Country-Code)
+              <textarea id="geo-rules" style="min-height:70px;margin-top:4px" placeholder="203.0.113.0/24=CN"></textarea>
+            </label>
+            <label style="font-size:12px;color:var(--muted)">MaxMind GeoLite2-Country.mmdb Path <span id="mmdb-badge" class="badge">chưa nạp</span>
+              <input id="geo-mmdb-path" style="width:100%;margin-top:4px" placeholder="data/GeoLite2-Country.mmdb" />
+            </label>
+            <div><button class="primary" onclick="saveGeoBan()">Lưu cấu hình GeoIP & CIDR</button></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Chặn IP thủ công</h3>
+          <div class="grid" style="gap:10px">
+            <input id="ban-ip" placeholder="Ví dụ: 1.2.3.4" />
+            <input id="ban-reason" placeholder="Lý do" />
+            <input id="ban-duration" type="number" placeholder="Giây (0 = vĩnh viễn)" />
+            <div><button class="danger" onclick="addBan()">Ban IP</button></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Danh sách IP đang bị chặn</h3>
+        <table>
+          <thead><tr><th>IP</th><th>Nguồn</th><th>Lý do</th><th>Thời điểm</th><th>Hết hạn</th><th></th></tr></thead>
+          <tbody id="bans-table"></tbody>
+        </table>
+      </div>
+</section>
+
+    <!-- TLS -->
+    <section id="tab-tls" class="hidden">
+      <div class="card" style="margin-bottom:16px">
+        <div class="row" style="justify-content:space-between;margin-bottom:10px">
+          <h3>Cấu hình Let's Encrypt (ACME HTTP-01)</h3>
+          <div class="row">
+            <button onclick="saveAcme()">Lưu cấu hình ACME</button>
+            <button class="primary" onclick="issueAcme(false)">Cấp / Gia hạn ngay</button>
+          </div>
+        </div>
+        <div class="grid cols-2" style="gap:12px">
+          <div class="grid" style="gap:10px">
+            <label class="toggle"><input type="checkbox" id="acme-enabled"> Bật tự động cấp & gia hạn Let's Encrypt</label>
+            <label style="font-size:12px;color:var(--muted)">Email đăng ký ACME
+              <input id="acme-email" style="width:100%;margin-top:4px" placeholder="admin@example.com" />
+            </label>
+            <label style="font-size:12px;color:var(--muted)">Môi trường (Directory URL)
+              <select id="acme-preset" style="width:100%;margin-top:4px" onchange="applyAcmePreset()">
+                <option value="https://acme-v02.api.letsencrypt.org/directory">Let's Encrypt Production</option>
+                <option value="https://acme-staging-v02.api.letsencrypt.org/directory">Let's Encrypt Staging (Test)</option>
+                <option value="custom">Custom URL</option>
+              </select>
+              <input id="acme-url" style="width:100%;margin-top:6px" placeholder="https://acme-v02.api.letsencrypt.org/directory" />
+            </label>
+            <label style="font-size:12px;color:var(--muted)">Gia hạn trước (ngày)
+              <input id="acme-renew-days" type="number" style="width:120px;margin-top:4px" value="30" />
+            </label>
+          </div>
+          <div class="grid" style="gap:10px">
+            <label style="font-size:12px;color:var(--muted)">Danh sách Domains (mỗi dòng 1 domain — yêu cầu DNS trỏ về server và port 80 mở)
+              <textarea id="acme-domains" style="min-height:110px;margin-top:4px" placeholder="example.com&#10;www.example.com"></textarea>
+            </label>
+            <div>
+              <h4 style="font-size:12px;color:var(--muted);margin-bottom:6px">Trạng thái cấp chứng chỉ ACME</h4>
+              <table>
+                <thead><tr><th>Domain</th><th>Trạng thái</th><th>Chi tiết</th></tr></thead>
+                <tbody id="acme-status-table"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid cols-2">
+        <div class="card">
+          <div class="row" style="justify-content:space-between;margin-bottom:10px">
+            <h3 style="margin:0">Chứng chỉ SSL đang hoạt động</h3>
+            <div class="row">
+              <input id="tls-filter" placeholder="Tìm domain..." style="width:150px" oninput="loadTls()" />
+              <button class="danger" onclick="purgeExpiredCerts()">Xoá SSL hết hạn</button>
+            </div>
+          </div>
+          <table>
+            <thead><tr><th>Domain</th><th>Nguồn</th><th>Hết hạn (Còn lại)</th><th>Path</th><th></th></tr></thead>
+            <tbody id="tls-table"></tbody>
+          </table>
+        </div>
+        <div class="card">
+          <h3>Nhập chứng chỉ SSL thủ công (PEM hoặc P12 / PFX)</h3>
+          <div class="grid" style="gap:10px;margin-bottom:14px;padding-bottom:14px;border-bottom:1px solid var(--border)">
+            <strong style="font-size:12px;color:var(--accent)">Import file .p12 / .pfx (PKCS#12 — tự mã hoá key &amp; lưu bền vững)</strong>
+            <input id="p12-domain" class="mono" placeholder="Domain (ví dụ: example.com hoặc *.example.com)" />
+            <div class="row">
+              <input id="p12-file" type="file" accept=".p12,.pfx" style="flex:1" />
+              <input id="p12-pass" type="password" placeholder="Mật khẩu file .p12/.pfx" style="width:180px" />
+            </div>
+            <div><button class="primary" onclick="importP12()">Import .p12 / .pfx</button></div>
+          </div>
+          <div class="grid" style="gap:10px">
+            <strong style="font-size:12px;color:var(--muted)">Hoặc dán PEM trực tiếp</strong>
+            <input id="tls-domain" placeholder="Domain (ví dụ: example.com)" />
+            <textarea id="tls-cert" placeholder="-----BEGIN CERTIFICATE----- ..."></textarea>
+            <textarea id="tls-key" placeholder="-----BEGIN PRIVATE KEY----- ..."></textarea>
+            <div><button onclick="uploadCert()">Nạp PEM</button></div>
+          </div>
+        </div>
+      </div>
+      <div class="card" style="margin-top:16px">
+        <div class="row" style="justify-content:space-between;margin-bottom:10px">
+          <div>
+            <h3 style="margin:0">Gán chứng chỉ SSL cho Domain (SNI Binding)</h3>
+            <div class="kpi-sub">Dùng khi bạn có 1 chứng chỉ wildcard/SAN dùng chung cho nhiều domain, hoặc muốn ép domain dùng đúng chứng chỉ cụ thể.</div>
+          </div>
+          <div class="row">
+            <input id="bind-domain" class="mono" placeholder="app.example.com" style="width:190px" />
+            <span style="color:var(--muted)">→</span>
+            <select id="bind-cert" style="min-width:190px"></select>
+            <button class="primary" onclick="addTlsBinding()">Gán SSL</button>
+          </div>
+        </div>
+        <table>
+          <thead><tr><th>Domain (SNI)</th><th>Chứng chỉ sử dụng</th><th></th></tr></thead>
+          <tbody id="tls-bindings-table"></tbody>
+        </table>
+      </div>
+</section>
+
+    <!-- USERS & RBAC (OP_REPORT STYLE) -->
+    <section id="tab-users" class="hidden">
+      <div class="card" style="margin-bottom:16px">
+        <div class="row" style="justify-content:space-between;margin-bottom:8px">
+          <div>
+            <h3 style="margin:0;color:var(--text);font-size:15px">Quản lý Tài khoản &amp; Phân quyền (RBAC)</h3>
+            <p class="kpi-sub"><strong>admin</strong>: toàn quyền hệ thống &amp; quản trị user · <strong>operator</strong>: vận hành frontend/backend/WAF/TLS · <strong>viewer</strong>: chỉ xem dashboard.</p>
+          </div>
+          <span class="badge info" id="current-user-badge">User: -</span>
+        </div>
+
+        <div class="form-grid" style="background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:12px;margin-top:12px">
+          <label class="field">Username<input id="u-username" placeholder="nguyen.van.a"></label>
+          <label class="field">Email<input id="u-email" type="email" placeholder="user@example.com"></label>
+          <label class="field">Họ tên<input id="u-fullname" placeholder="Nguyễn Văn A"></label>
+          <label class="field">Vai trò (Role)
+            <select id="u-role">
+              <option value="viewer">viewer (Chỉ xem)</option>
+              <option value="operator">operator (Vận hành)</option>
+              <option value="admin">admin (Toàn quyền)</option>
+            </select>
+          </label>
+          <label class="field">Mật khẩu (≥ 6 ký tự)<input id="u-password" type="password" placeholder="••••••"></label>
+          <div style="display:flex;align-items:flex-end"><button class="primary" style="width:100%" onclick="createUser()">+ Thêm User</button></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Danh sách tài khoản</h3>
+        <table>
+          <thead><tr><th>Username</th><th>Họ tên / Email</th><th>Role</th><th>Trạng thái</th><th>Đăng nhập cuối</th><th>Thao tác</th></tr></thead>
+          <tbody id="users-table"></tbody>
+        </table>
+      </div>
+
+      <div class="card" style="margin-top:16px">
+        <div class="row" style="justify-content:space-between;margin-bottom:10px">
+          <h3>API Keys (Automation / Prometheus / CI-CD)</h3>
+          <div class="row">
+            <input id="ak-name" placeholder="Tên key (vd: prometheus-scraper)" style="width:200px" />
+            <select id="ak-role">
+              <option value="viewer">viewer</option>
+              <option value="operator">operator</option>
+              <option value="admin">admin</option>
+            </select>
+            <button class="primary" onclick="createApiKey()">+ Tạo API Key</button>
+          </div>
+        </div>
+        <div id="ak-secret-box" class="hidden" style="background:rgba(34,197,94,.1);border:1px solid rgba(34,197,94,.4);border-radius:8px;padding:10px;margin-bottom:10px;font-size:12px">
+          Key mới (chỉ hiện 1 lần — hãy copy ngay): <code id="ak-secret-val" class="mono"></code>
+        </div>
+        <table>
+          <thead><tr><th>Tên</th><th>Prefix</th><th>Role</th><th>Tạo lúc</th><th>Dùng cuối</th><th></th></tr></thead>
+          <tbody id="ak-table"></tbody>
+        </table>
+      </div>
+</section>
+
+    <!-- EVENTS -->
+    <section id="tab-events" class="hidden">
+      <div class="card">
+        <h3>Security Events (WAF / Rate Limit / IP Ban)</h3>
+        <table>
+          <thead><tr><th>Thời gian</th><th>IP</th><th>Loại</th><th>Hành động</th><th>Rule / Lý do</th><th>Request</th><th></th></tr></thead>
+          <tbody id="events-table"></tbody>
+        </table>
+      </div>
+</section>
+
+    <!-- AUDIT LOGS & CONFIG ROLLBACK -->
+    <section id="tab-audit" class="hidden">
+      <div class="card" style="margin-bottom:16px">
+        <div class="row" style="justify-content:space-between;margin-bottom:10px">
+          <h3>Config Snapshots &amp; Rollback (<code>data/backups/</code>)</h3>
+          <div class="row">
+            <button onclick="exportFullBackup()">↓ Backup Bundle</button>
+            <button onclick="restoreFullBackup()">↑ Restore Bundle</button>
+            <button onclick="purgeHttpCache()">Purge HTTP Cache</button>
+            <button onclick="loadAudit()">↻ Làm mới</button>
+          </div>
+        </div>
+        <table>
+          <thead><tr><th>Snapshot</th><th>Kích thước</th><th>Thời gian lưu</th><th></th></tr></thead>
+          <tbody id="backups-table"></tbody>
+        </table>
+        <pre id="backup-diff-box" class="mono hidden" style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:10px;margin-top:10px;max-height:220px;overflow:auto"></pre>
+      </div>
+      <div class="card" style="margin-bottom:16px">
+        <h3>Hàng chờ duyệt cấu hình (Approval Workflow)</h3>
+        <table>
+          <thead><tr><th>ID</th><th>Tóm tắt</th><th>Người tạo</th><th>Trạng thái</th><th>Người duyệt</th><th></th></tr></thead>
+          <tbody id="proposals-table"></tbody>
+        </table>
+      </div>
+      <div class="card" style="margin-bottom:16px">
+        <h3>Proxy Nodes Registry (<code>/api/nodes</code>)</h3>
+        <table>
+          <thead><tr><th>Node ID</th><th>Hostname</th><th>Group</th><th>Config</th><th>Status</th><th>Heartbeat</th></tr></thead>
+          <tbody id="nodes-table"></tbody>
+        </table>
+      </div>
+      <div class="card">
+        <h3>Audit Logs (<code>data/audit.jsonl</code> — mọi thao tác quản trị)</h3>
+        <table>
+          <thead><tr><th>Thời gian</th><th>User (Role)</th><th>IP</th><th>Hành động</th><th>Trạng thái</th><th>Chi tiết</th></tr></thead>
+          <tbody id="audit-table"></tbody>
+        </table>
+      </div>
+</section>
+
+    <!-- SYSTEM SETTINGS -->
+    <section id="tab-settings" class="hidden">
+      <div class="grid cols-2" style="margin-bottom:16px">
+        <div class="card">
+          <h3>Cấu hình Dashboard &amp; Xác thực</h3>
+          <div class="grid" style="gap:10px">
+            <label class="field">Dashboard Bind IP:Port (cần restart khi đổi)<input id="set-dash-bind" class="mono" placeholder="127.0.0.1:9090"></label>
+            <label class="field">Admin User mặc định<input id="set-admin-user" class="mono" placeholder="admin"></label>
+            <label class="field">Admin Password mới (để trống nếu giữ nguyên) <span id="set-pw-badge" class="badge"></span><input id="set-admin-pass" type="password" placeholder="••••••"></label>
+            <label class="field">Bearer Auth Token mới (để trống nếu giữ nguyên) <span id="set-tok-badge" class="badge"></span><input id="set-auth-tok" type="password" placeholder="••••••"></label>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Global Proxy &amp; Hiệu năng</h3>
+          <div class="form-grid">
+            <label class="field">Max Body (bytes)<input id="set-max-body" type="number"></label>
+            <label class="field">Request Timeout (giây)<input id="set-req-timeout" type="number"></label>
+            <label class="field">Header Timeout (giây)<input id="set-hdr-timeout" type="number"></label>
+            <label class="field">HTTP Cache TTL (giây)<input id="set-cache-ttl" type="number"></label>
+            <label class="field">Ban Store Path<input id="set-ban-path" class="mono"></label>
+          </div>
+          <div class="row" style="gap:16px;margin-top:12px">
+            <label class="toggle"><input type="checkbox" id="set-xff"> Trust X-Forwarded-For</label>
+            <label class="toggle"><input type="checkbox" id="set-hsts"> Bật HSTS</label>
+            <label class="toggle"><input type="checkbox" id="set-gzip"> Bật Gzip</label>
+            <label class="toggle"><input type="checkbox" id="set-cache"> Bật HTTP Cache</label>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid cols-2" style="margin-bottom:16px">
+        <div class="card">
+          <h3>TLS Global</h3>
+          <div class="grid" style="gap:10px">
+            <label class="toggle"><input type="checkbox" id="set-self-signed"> Tự sinh self-signed cert (dev/fallback)</label>
+            <label class="field">Thư mục cache ACME<input id="set-acme-dir" class="mono" placeholder="data/acme"></label>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>OIDC / SSO (Sẵn sàng tích hợp)</h3>
+          <div class="grid" style="gap:10px">
+            <label class="toggle"><input type="checkbox" id="set-oidc-en"> Bật cấu hình OIDC</label>
+            <label class="field">Issuer URL<input id="set-oidc-issuer" class="mono" placeholder="https://accounts.google.com"></label>
+            <label class="field">Client ID<input id="set-oidc-id" class="mono"></label>
+            <label class="field">Client Secret (để trống nếu giữ nguyên) <span id="set-oidc-badge" class="badge"></span><input id="set-oidc-secret" type="password" placeholder="••••••"></label>
+            <label class="field">Redirect URL<input id="set-oidc-redir" class="mono"></label>
+            <label class="field">Allowed Domains (cách nhau dấu phẩy)<input id="set-oidc-domains" placeholder="company.com"></label>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px">
+        <div class="row" style="justify-content:space-between;margin-bottom:10px">
+          <div>
+            <h3 style="margin:0;color:var(--text)">Live Update &amp; Sync (Peer / GitOps / Binary)</h3>
+            <div class="kpi-sub">Đồng bộ cấu hình không downtime từ node khác hoặc Git repo, kèm tự cập nhật binary có kiểm tra SHA-256.</div>
+          </div>
+          <div class="row">
+            <span id="sync-status-badge" class="badge">Chưa đồng bộ</span>
+            <button onclick="loadSyncStatus()">↻ Trạng thái</button>
+            <button class="primary" onclick="saveSyncConfig()">Lưu cấu hình Sync</button>
+          </div>
+        </div>
+        <div id="sync-status-msg" class="kpi-sub" style="margin-bottom:12px"></div>
+        <div class="grid cols-2" style="gap:14px">
+          <div class="grid" style="gap:10px">
+            <div class="form-grid">
+              <label class="field">Chế độ Auto-Sync
+                <select id="sync-mode">
+                  <option value="none">Tắt (chỉ thủ công)</option>
+                  <option value="peer">Peer (máy Rusk Proxy khác)</option>
+                  <option value="git">Git Repository (GitOps)</option>
+                </select>
+              </label>
+              <label class="field">Chu kỳ (giây, tối thiểu 30)<input id="sync-interval" type="number" min="30" value="60"></label>
+            </div>
+            <label class="toggle"><input type="checkbox" id="sync-auto"> Bật tự động đồng bộ nền</label>
+            <label class="toggle"><input type="checkbox" id="sync-preserve-dash" checked> Giữ nguyên <code>[dashboard]</code> nội bộ (IP/User/Password node này)</label>
+            <label class="toggle"><input type="checkbox" id="sync-apps" checked> Đồng bộ kèm Applications từ Peer</label>
+            <hr style="border:0;border-top:1px solid var(--border);margin:4px 0">
+            <label class="field">Peer URL (node nguồn)<input id="sync-peer-url" class="mono" placeholder="http://172.16.10.10:9090"></label>
+            <label class="field">Peer API Key / Token (để trống nếu giữ nguyên) <span id="sync-peer-key-badge" class="badge"></span><input id="sync-peer-key" type="password" placeholder="rk_live_..."></label>
+            <div><button onclick="runSyncPull('peer')">⇄ Pull cấu hình từ Peer ngay</button></div>
+          </div>
+
+          <div class="grid" style="gap:10px">
+            <label class="field">Git Repo URL (config)<input id="sync-git-url" class="mono" placeholder="https://github.com/org/rusk-config.git"></label>
+            <div class="form-grid">
+              <label class="field">Branch<input id="sync-git-branch" class="mono" value="main"></label>
+              <label class="field">File path trong repo<input id="sync-git-path" class="mono" value="config.toml"></label>
+            </div>
+            <label class="field">Git Token (private repo, để trống nếu giữ nguyên) <span id="sync-git-tok-badge" class="badge"></span><input id="sync-git-token" type="password" placeholder="ghp_..."></label>
+            <div><button onclick="runSyncPull('git')">↓ Pull cấu hình từ Git ngay</button></div>
+            <hr style="border:0;border-top:1px solid var(--border);margin:4px 0">
+            <label class="field">Binary Update URL (direct file)<input id="sync-bin-url" class="mono" placeholder="https://example.com/releases/rusk-proxy"></label>
+            <label class="field">SHA-256 checksum (khuyên dùng)<input id="sync-bin-sha" class="mono" placeholder="tuỳ chọn, 64 ký tự hex"></label>
+            <label class="field">Hoặc thư mục source Git trên server (cargo build)<input id="sync-bin-dir" class="mono" placeholder="/opt/rusk-proxy"></label>
+            <label class="toggle"><input type="checkbox" id="sync-auto-restart"> Tự thoát để systemd khởi động lại sau khi thay binary</label>
+            <div class="row">
+              <button onclick="runBinaryUpdate('url')">⬆ Cập nhật Binary từ URL</button>
+              <button onclick="runBinaryUpdate('git')">↻ Pull Git &amp; Build lại Binary</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px">
+        <div class="row" style="justify-content:space-between;margin-bottom:10px">
+          <div>
+            <h3 style="margin:0;color:var(--text)">Trình chỉnh sửa <code>config.toml</code> trực tiếp (Export / Load / Edit)</h3>
+            <div class="kpi-sub">Validate cú pháp TOML &amp; tự động snapshot backup trước khi lưu.</div>
+          </div>
+          <div class="row">
+            <input type="file" id="raw-cfg-file" accept=".toml,.txt" onchange="loadRawCfgFile(this)" style="max-width:200px" />
+            <button onclick="loadRawConfig()">↻ Load từ server</button>
+            <a href="/api/config/raw?download=1" style="text-decoration:none"><button type="button">↓ Export config.toml</button></a>
+            <button class="primary" onclick="saveRawConfig()">Lưu &amp; Áp dụng</button>
+          </div>
+        </div>
+        <textarea id="raw-cfg-editor" style="min-height:320px;width:100%" placeholder="Nhấn 'Load từ server' hoặc chọn file .toml để chỉnh sửa trực tiếp..."></textarea>
+      </div>
+
+      <div class="save-bar">
+        <span class="kpi-sub">Mọi thông số được tự động backup &amp; lưu vào <code>config.toml</code> — sẽ tự nạp lại mỗi khi hệ thống khởi động.</span>
+        <div class="row">
+          <button onclick="loadSettings()">↻ Tải lại</button>
+          <button class="primary" onclick="saveSettings()">Lưu cấu hình hệ thống</button>
+        </div>
+      </div>
+</section>
+
+    <!-- LOGS -->
+    <section id="tab-logs" class="hidden">
+      <div class="card">
+        <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px">
+          <h3 style="margin:0">Access Logs gần nhất</h3>
+          <div class="row" style="flex-wrap:wrap;gap:8px">
+            <input id="log-q" placeholder="Tìm IP, domain, path, backend..." style="width:230px" oninput="loadLogs()" />
+            <select id="log-status" onchange="loadLogs()">
+              <option value="">Tất cả Status</option>
+              <option value="2xx">2xx</option>
+              <option value="3xx">3xx</option>
+              <option value="4xx">4xx</option>
+              <option value="5xx">5xx</option>
+            </select>
+            <a href="/api/logs/export" style="text-decoration:none"><button type="button">↓ Export CSV</button></a>
+          </div>
+        </div>
+        <table>
+          <thead><tr><th>Thời gian</th><th>IP</th><th>Proto</th><th>Domain</th><th>Method</th><th>Path</th><th>Status</th><th>Latency</th><th>Backend</th></tr></thead>
+          <tbody id="logs-table"></tbody>
+        </table>
+      </div>
+</section>
+  </main>
+
+  <div id="toast"></div>
+
+  <script>
+    const $ = id => document.getElementById(id);
+    const fmtTime = iso => iso ? new Date(iso).toLocaleTimeString('vi-VN') : '-';
+    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    function toast(msg) {
+      const el = $('toast');
+      el.textContent = msg;
+      el.style.display = 'block';
+      setTimeout(() => el.style.display = 'none', 2500);
+    }
+
+    document.querySelectorAll('nav.tabs button').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('nav.tabs button').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        const tab = btn.dataset.tab;
+        document.querySelectorAll('main > section').forEach(s => s.classList.add('hidden'));
+        $('tab-' + tab).classList.remove('hidden');
+        if (tab === 'apps') loadApps();
+        if (tab === 'routing') loadRouting();
+        if (tab === 'security') loadSecurityForms();
+        if (tab === 'bans') { loadBans(); loadIpStats(); loadGeoBan(); }
+        if (tab === 'tls') { loadTls(); loadAcme(); }
+        if (tab === 'users') loadUsers();
+        if (tab === 'events') loadEvents();
+        if (tab === 'audit') loadAudit();
+        if (tab === 'settings') loadSettings();
+        if (tab === 'logs') loadLogs();
+        if (tab === 'backends') loadBackends();
+      });
+    });
+
+    function renderBar(label, val, max, color) {
+      const pct = max > 0 ? Math.min(100, (val / max) * 100) : 0;
+      return `<div class="bar-item"><span>${label}</span><div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${color}"></div></div><span class="mono" style="text-align:right">${val}</span></div>`;
+    }
+
+    function renderChart(points) {
+      const svg = $('rps-chart');
+      if (!points || points.length === 0) {
+        svg.innerHTML = '<text x="300" y="80" fill="#64748b" text-anchor="middle" font-size="13">Đang chờ dữ liệu...</text>';
+        return;
+      }
+      const w = 600, h = 150, pad = 10;
+      const maxVal = Math.max(5, ...points.map(p => Math.max(p.rps, p.blocked_per_sec)));
+      const step = points.length > 1 ? (w - pad * 2) / (points.length - 1) : 0;
+      const line = (key) => points.map((p, i) => {
+        const x = pad + i * step;
+        const y = h - pad - ((p[key] / maxVal) * (h - pad * 2));
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      }).join(' ');
+      svg.innerHTML = `
+        <line x1="${pad}" y1="${h-pad}" x2="${w-pad}" y2="${h-pad}" stroke="#243047" />
+        <line x1="${pad}" y1="${pad}" x2="${w-pad}" y2="${pad}" stroke="#1e293b" stroke-dasharray="3,3" />
+        <polyline fill="none" stroke="#38bdf8" stroke-width="2" points="${line('rps')}" />
+        <polyline fill="none" stroke="#ef4444" stroke-width="2" points="${line('blocked_per_sec')}" />
+        <text x="${pad}" y="14" fill="#64748b" font-size="10">max ${maxVal}/s</text>
+      `;
+    }
+
+    let chartRangeSecs = 60;
+    function setChartRange(secs, label) {
+      chartRangeSecs = secs;
+      $('chart-range-label').textContent = label;
+      document.querySelectorAll('#chart-range-btns button').forEach(b => {
+        b.classList.toggle('primary', Number(b.dataset.range) === secs);
+      });
+      loadOverview();
+    }
+
+    async function loadOverview() {
+      const [ovRes, histRes] = await Promise.all([
+        fetch('/api/overview'),
+        fetch('/api/metrics/history?range=' + chartRangeSecs),
+      ]);
+      if (ovRes.status === 401 || histRes.status === 401) {
+        checkAuthStatus();
+        return;
+      }
+      if (!ovRes.ok || !histRes.ok) return;
+      const [ov, hist] = await Promise.all([ovRes.json(), histRes.json()]);
+      const m = ov.metrics;
+      $('uptime-badge').textContent = `Uptime: ${m.uptime_secs}s`;
+      $('waf-badge').textContent = `WAF: ${ov.waf_enabled ? ov.waf_mode.toUpperCase() : 'OFF'}`;
+      $('waf-badge').className = 'badge ' + (ov.waf_enabled ? 'ok' : 'warn');
+      $('rl-badge').textContent = `Rate Limit: ${ov.rate_limit_enabled ? 'ON' : 'OFF'}`;
+      $('rl-badge').className = 'badge ' + (ov.rate_limit_enabled ? 'ok' : 'warn');
+
+      $('kpi-total').textContent = m.total_requests.toLocaleString();
+      $('kpi-rps').textContent = `${m.current_rps} req/s hiện tại • ${m.redirects_https} redirects`;
+      $('kpi-active').textContent = m.active_connections;
+      $('kpi-latency').textContent = `Avg: ${m.avg_latency_ms}ms • P95: ${m.p95_latency_ms}ms • P99: ${m.p99_latency_ms}ms`;
+      const blocked = m.waf_blocked + m.rate_limited + m.banned_blocked;
+      $('kpi-blocked').textContent = blocked.toLocaleString();
+      $('kpi-blocked-sub').textContent = `WAF: ${m.waf_blocked} | RL: ${m.rate_limited} | Ban: ${m.banned_blocked}`;
+      $('kpi-health').textContent = `${ov.backends_healthy} / ${ov.backends_total}`;
+      $('kpi-bans').textContent = `Active IP bans: ${ov.active_bans}`;
+      $('kpi-err-rate').textContent = `${m.error_rate_pct ?? 0}%`;
+      $('kpi-cpu').textContent = `${m.cpu_usage_pct ?? 0}%`;
+      $('kpi-mem').textContent = `${m.mem_used_mb ?? 0} MB`;
+      $('kpi-mem-sub').textContent = `/ ${m.mem_total_mb ?? 0} MB`;
+      const kbIn = ((m.bytes_in || 0) / 1024).toFixed(1);
+      const kbOut = ((m.bytes_out || 0) / 1024).toFixed(1);
+      $('kpi-bw').textContent = `${((m.bytes_in + m.bytes_out) / 1024).toFixed(1)} KB`;
+      $('kpi-bw-sub').textContent = `In: ${kbIn} KB | Out: ${kbOut} KB`;
+
+      const protoMax = Math.max(1, m.proto_h1 + m.proto_h2 + m.proto_h3);
+      $('proto-bars').innerHTML =
+        renderBar('HTTP/1.1', m.proto_h1, protoMax, '#64748b') +
+        renderBar('HTTP/2', m.proto_h2, protoMax, '#38bdf8') +
+        renderBar('HTTP/3', m.proto_h3, protoMax, '#a78bfa');
+
+      const stMax = Math.max(1, m.status_2xx + m.status_3xx + m.status_4xx + m.status_5xx);
+      $('status-bars').innerHTML =
+        renderBar('2xx', m.status_2xx, stMax, '#22c55e') +
+        renderBar('3xx', m.status_3xx, stMax, '#38bdf8') +
+        renderBar('4xx', m.status_4xx, stMax, '#f59e0b') +
+        renderBar('5xx', m.status_5xx, stMax, '#ef4444');
+
+      $('listeners-table').innerHTML = ov.listeners.map(l => {
+        const feats = [];
+        if (l.redirect_to_https) feats.push(`→ HTTPS:${l.https_port}`);
+        if (l.protocol === 'https' && l.enable_http2) feats.push('H2');
+        if (l.protocol === 'https' && l.enable_http3) feats.push('H3');
+        return `<tr><td>${esc(l.name)}</td><td class="mono">${esc(l.bind)}</td><td><span class="badge info">${esc(l.protocol.toUpperCase())}</span></td><td>${esc(feats.join(', ') || '-')}</td></tr>`;
+      }).join('');
+
+      $('routes-table').innerHTML = ov.routes.map(r =>
+        `<tr><td>${esc(r.name)}</td><td class="mono">${esc(r.host)}</td><td class="mono">${esc(r.path_prefix)}</td><td><span class="badge">${esc(r.backend)}</span></td></tr>`
+      ).join('');
+
+      $('ov-expiring-certs').innerHTML = (ov.expiring_certs || []).length === 0
+        ? '<span class="badge ok">Tất cả chứng chỉ đều ổn định</span>'
+        : ov.expiring_certs.map(c => `<div style="margin-bottom:4px"><span class="badge ${c.expiry_status==='expired'||c.expiry_status==='critical'?'err':'warn'}">${esc(c.days_left)} ngày</span> <span class="mono">${esc(c.domain)}</span></div>`).join('');
+
+      $('ov-recent-changes').innerHTML = (ov.recent_changes || []).length === 0
+        ? 'Chưa có thay đổi nào.'
+        : ov.recent_changes.slice(0, 5).map(e => `<div style="margin-bottom:4px">${fmtTime(e.timestamp)} · <strong>${esc(e.actor)}</strong> <span class="mono">${esc(e.action)}</span> <span class="badge ${e.status==='success'?'ok':e.status==='denied'?'warn':'err'}">${esc(e.status)}</span></div>`).join('');
+
+      renderChart(hist);
+    }
+
+    async function loadBackends() {
+      const list = await fetch('/api/backends').then(r => r.json());
+      const badge = $('hc-summary-badge');
+      if (badge) {
+        const up = list.reduce((acc, b) => acc + b.healthy_count, 0);
+        const tot = list.reduce((acc, b) => acc + b.total_count, 0);
+        badge.textContent = `${list.length} pool • ${up}/${tot} server UP`;
+        badge.className = 'badge ' + (up === tot ? 'ok' : up > 0 ? 'warn' : 'err');
+      }
+      const sumBody = $('hc-summary-table');
+      if (sumBody) {
+        sumBody.innerHTML = list.length === 0
+          ? '<tr><td colspan="8" style="color:var(--muted)">Chưa có backend pool nào.</td></tr>'
+          : list.map(b => {
+            const active = b.servers.reduce((acc, s) => acc + (s.active_conns || 0), 0);
+            const reqs = b.servers.reduce((acc, s) => acc + (s.total_requests || 0), 0);
+            const avgLat = b.servers.length > 0
+              ? Math.round(b.servers.reduce((acc, s) => acc + (s.last_latency_ms || 0), 0) / b.servers.length)
+              : 0;
+            const stCls = b.healthy_count === b.total_count ? 'ok' : b.healthy_count > 0 ? 'warn' : 'err';
+            const stText = b.healthy_count === b.total_count ? 'ALL UP' : b.healthy_count > 0 ? 'DEGRADED' : 'ALL DOWN';
+            const hcInfo = b.healthcheck_enabled ? `${b.healthcheck_type.toUpperCase()} ${b.healthcheck_path}` : 'OFF';
+            return `<tr>
+              <td><strong>${esc(b.name)}</strong></td>
+              <td><span class="badge info">${esc(b.algorithm)}</span></td>
+              <td class="mono">${esc(hcInfo)}</td>
+              <td class="mono">${b.healthy_count} / ${b.total_count}</td>
+              <td>${active}</td>
+              <td>${reqs}</td>
+              <td>${avgLat} ms</td>
+              <td><span class="badge ${stCls}">${stText}</span></td>
+            </tr>`;
+          }).join('');
+      }
+      $('backends-container').innerHTML = list.map(b => `
+        <div class="card">
+          <div class="row" style="justify-content:space-between;margin-bottom:12px">
+            <div><strong style="font-size:15px">${esc(b.name)}</strong> <span class="badge info">${esc(b.algorithm)}</span></div>
+            <span class="badge ${b.healthy_count === b.total_count ? 'ok' : 'warn'}">${b.healthy_count}/${b.total_count} healthy</span>
+          </div>
+          <table>
+            <thead><tr><th>Server URL</th><th>Status</th><th>Weight</th><th>Active</th><th>Requests</th><th>HC Latency</th><th>Error</th></tr></thead>
+            <tbody>
+              ${b.servers.map(s => `
+                <tr>
+                  <td class="mono">${esc(s.url)}</td>
+                  <td><span class="badge ${s.healthy ? 'ok' : 'err'}">${s.healthy ? 'UP' : 'DOWN'}</span></td>
+                  <td>${s.weight}</td>
+                  <td>${s.active_conns}</td>
+                  <td>${s.total_requests}</td>
+                  <td>${s.last_latency_ms} ms</td>
+                  <td style="color:var(--red);font-size:12px">${esc(s.last_error || '-')}</td>
+                </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+      `).join('');
+    }
+
+    async function loadSecurityForms() {
+      const [waf, rl, al] = await Promise.all([
+        fetch('/api/waf').then(r => r.json()),
+        fetch('/api/rate-limit').then(r => r.json()),
+        fetch('/api/alerts').then(r => r.json()),
+      ]);
+      $('waf-enabled').checked = waf.enabled;
+      $('waf-mode').value = waf.mode;
+      $('waf-sqli').checked = waf.block_sqli;
+      $('waf-xss').checked = waf.block_xss;
+      $('waf-lfi').checked = waf.block_path_traversal;
+      $('waf-cmd').checked = waf.block_cmd_injection;
+      $('waf-bots').checked = waf.block_bad_bots;
+      $('waf-max-uri').value = waf.max_uri_length;
+      $('waf-max-hdr').value = waf.max_header_count;
+      $('waf-custom').value = (waf.custom_block_patterns || []).join('\n');
+      $('waf-exceptions').value = (waf.exception_paths || []).join('\n');
+
+      $('rl-enabled').checked = rl.enabled;
+      $('rl-req').value = rl.requests_per_window;
+      $('rl-win').value = rl.window_secs;
+      $('rl-strikes').value = rl.ban_on_exceed_count;
+      $('rl-duration').value = rl.ban_duration_secs;
+      $('rl-max-conns').value = rl.max_conns_per_ip || 0;
+
+      $('alert-enabled').checked = !!al.enabled;
+      $('alert-url').value = al.webhook_url || '';
+      $('alert-down').checked = al.on_backend_down !== false;
+      $('alert-waf').checked = al.on_waf_block !== false;
+    }
+
+    async function saveAlerts() {
+      const body = {
+        enabled: $('alert-enabled').checked,
+        webhook_url: $('alert-url').value.trim(),
+        on_backend_down: $('alert-down').checked,
+        on_waf_block: $('alert-waf').checked,
+      };
+      const r = await fetch('/api/alerts', { method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
+      toast(r.ok ? 'Đã lưu Webhook Alerts vào config.toml' : 'Lỗi lưu Webhook Alerts');
+    }
+
+    async function testAlert() {
+      const r = await fetch('/api/alerts/test', { method: 'POST' });
+      const d = await r.json();
+      toast(r.ok ? 'Đã gửi cảnh báo thử!' : (d.error || 'Lỗi gửi cảnh báo'));
+    }
+
+    async function checkAuthStatus() {
+      try {
+        const s = await fetch('/api/auth/status').then(r => r.json());
+        const ub = $('current-user-badge');
+        if (ub) ub.textContent = `${s.username || 'local'} (${s.role || 'admin'})`;
+        if (s.needs_initial_setup) {
+          $('setup-overlay').style.display = 'flex';
+          $('setup-overlay').classList.remove('hidden');
+          $('login-overlay').style.display = 'none';
+          $('login-overlay').classList.add('hidden');
+          $('logout-btn').classList.add('hidden');
+          return;
+        }
+        $('setup-overlay').style.display = 'none';
+        $('setup-overlay').classList.add('hidden');
+        if (s.auth_required) {
+          $('logout-btn').classList.remove('hidden');
+          if (!s.authenticated) {
+            $('login-overlay').style.display = 'flex';
+            $('login-overlay').classList.remove('hidden');
+          } else {
+            $('login-overlay').style.display = 'none';
+            $('login-overlay').classList.add('hidden');
+          }
+        } else {
+          $('login-overlay').style.display = 'none';
+          $('login-overlay').classList.add('hidden');
+          $('logout-btn').classList.add('hidden');
+        }
+      } catch (_) {}
+    }
+
+    async function doSetupAdmin() {
+      const username = $('setup-user').value.trim();
+      const full_name = $('setup-name').value.trim();
+      const email = $('setup-email').value.trim() || null;
+      const password = $('setup-pass').value;
+      const password2 = $('setup-pass2').value;
+      if (username.length < 2) { $('setup-err').textContent = 'Username phải có ít nhất 2 ký tự.'; return; }
+      if (password.length < 6) { $('setup-err').textContent = 'Mật khẩu phải có ít nhất 6 ký tự.'; return; }
+      if (password !== password2) { $('setup-err').textContent = 'Mật khẩu nhập lại không khớp.'; return; }
+      const r = await fetch('/api/auth/setup-admin', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ username, full_name, email, password }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok) {
+        $('setup-err').textContent = '';
+        $('setup-overlay').style.display = 'none';
+        $('setup-overlay').classList.add('hidden');
+        $('logout-btn').classList.remove('hidden');
+        toast('Đã tạo tài khoản Admin & đăng nhập!');
+        checkAuthStatus();
+        loadOverview();
+      } else {
+        $('setup-err').textContent = d.error || 'Không thể tạo tài khoản Admin';
+      }
+    }
+
+    async function doLogin() {
+      const username = $('login-user').value.trim();
+      const password = $('login-pass').value;
+      const r = await fetch('/api/login', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ username, password }),
+      });
+      if (r.ok) {
+        $('login-err').textContent = '';
+        $('login-overlay').style.display = 'none';
+        $('login-overlay').classList.add('hidden');
+        loadOverview();
+      } else {
+        const d = await r.json().catch(() => ({}));
+        $('login-err').textContent = d.error || 'Đăng nhập thất bại';
+      }
+    }
+
+    async function doLogout() {
+      await fetch('/api/logout', { method: 'POST' });
+      checkAuthStatus();
+    }
+
+    async function saveWaf() {
+      const body = {
+        enabled: $('waf-enabled').checked,
+        mode: $('waf-mode').value,
+        block_sqli: $('waf-sqli').checked,
+        block_xss: $('waf-xss').checked,
+        block_path_traversal: $('waf-lfi').checked,
+        block_cmd_injection: $('waf-cmd').checked,
+        block_bad_bots: $('waf-bots').checked,
+        max_uri_length: Number($('waf-max-uri').value) || 2048,
+        max_header_count: Number($('waf-max-hdr').value) || 100,
+        custom_block_patterns: $('waf-custom').value.split('\n').map(s => s.trim()).filter(Boolean),
+        exception_paths: $('waf-exceptions').value.split('\n').map(s => s.trim()).filter(Boolean),
+      };
+      const r = await fetch('/api/waf', { method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
+      toast(r.ok ? 'Đã lưu cấu hình WAF' : 'Lỗi lưu WAF');
+      loadOverview();
+    }
+
+    async function saveRateLimit() {
+      const body = {
+        enabled: $('rl-enabled').checked,
+        requests_per_window: Number($('rl-req').value) || 120,
+        window_secs: Number($('rl-win').value) || 60,
+        ban_on_exceed_count: Number($('rl-strikes').value) || 3,
+        ban_duration_secs: Number($('rl-duration').value) || 600,
+        max_conns_per_ip: Number($('rl-max-conns').value) || 0,
+      };
+      const r = await fetch('/api/rate-limit', { method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
+      toast(r.ok ? 'Đã lưu cấu hình Rate Limit' : 'Lỗi lưu Rate Limit');
+      loadOverview();
+    }
+
+    async function loadBans() {
+      const list = await fetch('/api/bans').then(r => r.json());
+      $('bans-table').innerHTML = list.length === 0
+        ? '<tr><td colspan="6" style="color:var(--muted)">Không có IP nào đang bị chặn</td></tr>'
+        : list.map(b => `
+          <tr>
+            <td class="mono">${esc(b.ip)}</td>
+            <td><span class="badge">${esc(b.source)}</span></td>
+            <td>${esc(b.reason)}</td>
+            <td>${fmtTime(b.banned_at)}</td>
+            <td>${b.expires_at ? fmtTime(b.expires_at) : 'Vĩnh viễn'}</td>
+            <td><button onclick="unban('${esc(b.ip)}')">Unban</button></td>
+          </tr>`).join('');
+    }
+
+    async function loadIpStats() {
+      const list = await fetch('/api/ip-stats').then(r => r.json());
+      $('top-ips-table').innerHTML = list.length === 0
+        ? '<tr><td colspan="8" style="color:var(--muted)">Chưa có lưu lượng IP nào</td></tr>'
+        : list.map(i => `
+          <tr>
+            <td class="mono">${esc(i.ip)}</td>
+            <td><span class="badge">${esc(i.country || '??')}</span></td>
+            <td>${i.total_requests}</td>
+            <td><strong>${i.req_per_min}</strong>/m</td>
+            <td>${i.req_per_sec}/s</td>
+            <td style="color:${i.blocked_requests > 0 ? 'var(--red)' : 'var(--muted)'}">${i.blocked_requests}</td>
+            <td>${fmtTime(i.last_seen)}</td>
+            <td><button class="danger" onclick="quickBan('${esc(i.ip)}')">Ban</button></td>
+          </tr>`).join('');
+    }
+
+    async function quickBan(ip) {
+      await fetch('/api/bans', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ ip, reason: 'Banned from Top IPs', duration_secs: 3600 }),
+      });
+      toast('Đã chặn IP ' + ip + ' (1 giờ)');
+      loadBans(); loadOverview();
+    }
+
+    async function loadGeoBan() {
+      const cfg = await fetch('/api/geo-ban').then(r => r.json());
+      $('geo-enabled').checked = cfg.enabled;
+      $('geo-countries').value = (cfg.blocked_countries || []).join(', ');
+      $('geo-allowlist').value = (cfg.allowlist || []).join('\n');
+      $('geo-denylist').value = (cfg.denylist || []).join('\n');
+      $('geo-rules').value = (cfg.geoip_rules || []).map(x => `${x.cidr}=${x.country}`).join('\n');
+      $('geo-mmdb-path').value = cfg.geoip_mmdb_path || '';
+      $('mmdb-badge').textContent = cfg.mmdb_loaded ? 'MMDB đã nạp' : 'chưa nạp';
+      $('mmdb-badge').className = 'badge ' + (cfg.mmdb_loaded ? 'ok' : '');
+    }
+
+    async function saveGeoBan() {
+      const geoip_rules = $('geo-rules').value.split('\n').map(s => s.trim()).filter(Boolean).map(line => {
+        const [cidr, country] = line.split('=');
+        return { cidr: (cidr || '').trim(), country: (country || '').trim().toUpperCase() };
+      }).filter(r => r.cidr && r.country);
+      const body = {
+        enabled: $('geo-enabled').checked,
+        blocked_countries: $('geo-countries').value.split(',').map(s => s.trim().toUpperCase()).filter(Boolean),
+        allowlist: $('geo-allowlist').value.split('\n').map(s => s.trim()).filter(Boolean),
+        denylist: $('geo-denylist').value.split('\n').map(s => s.trim()).filter(Boolean),
+        geoip_rules,
+        geoip_mmdb_path: $('geo-mmdb-path').value.trim(),
+      };
+      const r = await fetch('/api/geo-ban', { method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
+      toast(r.ok ? 'Đã lưu GeoIP & CIDR vào config.toml' : 'Lỗi lưu GeoIP');
+      if (r.ok) loadGeoBan();
+    }
+
+    let routingState = { listeners: [], routes: [], backends: [] };
+    let selFeIdx = 0;
+    let selBeIdx = 0;
+    let routingDirty = false;
+    let curRoutingSub = 'frontends';
+
+    function markDirty(flag = true) {
+      routingDirty = flag;
+      const bar = $('routing-save-bar');
+      const badge = $('routing-dirty-badge');
+      if (!bar || !badge) return;
+      bar.classList.toggle('dirty', flag);
+      badge.className = 'badge ' + (flag ? 'warn' : 'ok');
+      badge.textContent = flag ? 'Có thay đổi chưa lưu' : 'Đã đồng bộ với config.toml';
+    }
+
+    function switchRoutingSub(sub) {
+      curRoutingSub = sub;
+      document.querySelectorAll('#routing-subnav button').forEach(b => b.classList.toggle('active', b.dataset.sub === sub));
+      ['frontends', 'acls', 'backends', 'headers'].forEach(k => {
+        $('rsub-' + k).classList.toggle('hidden', k !== sub);
+      });
+      renderAllRouting();
+    }
+
+    async function loadRouting() {
+      routingState = await fetch('/api/routing').then(r => r.json());
+      if (selFeIdx >= routingState.listeners.length) selFeIdx = Math.max(0, routingState.listeners.length - 1);
+      if (selBeIdx >= routingState.backends.length) selBeIdx = Math.max(0, routingState.backends.length - 1);
+      markDirty(false);
+      renderAllRouting();
+    }
+
+    function backendNames() {
+      return (routingState.backends || []).map(b => b.name).filter(Boolean);
+    }
+
+    function renderAllRouting() {
+      renderFeSidebars();
+      renderFeDetail();
+      renderAclDetail();
+      renderBeSidebar();
+      renderBeDetail();
+      renderHdrDetail();
+    }
+
+    function renderFeSidebars() {
+      const html = routingState.listeners.length === 0
+        ? '<p class="kpi-sub">Chưa có frontend nào.</p>'
+        : routingState.listeners.map((l, idx) => {
+          const proto = (l.protocol || 'http').toUpperCase();
+          const acls = (l.acls || []).length;
+          const rules = (l.use_backend_rules || []).length;
+          return `
+            <button type="button" class="list-item ${idx===selFeIdx?'active':''}" onclick="selFeIdx=${idx};renderAllRouting()">
+              <span class="list-item-title"><span>${esc(l.name)}</span><span class="badge ${l.protocol==='https'?'ok':l.protocol==='tcp'?'warn':'info'}">${proto}</span></span>
+              <span class="list-item-sub">${esc(l.bind)}</span>
+              <span class="kpi-sub">${acls} ACL · ${rules} rule · ${esc(l.default_backend || 'no default')}</span>
+            </button>`;
+        }).join('');
+      ['fe-sidebar', 'acl-fe-sidebar', 'hdr-fe-sidebar'].forEach(id => {
+        const el = $(id);
+        if (el) el.innerHTML = html;
+      });
+    }
+
+    function renderFeDetail() {
+      const el = $('fe-detail');
+      if (!el) return;
+      const l = routingState.listeners[selFeIdx];
+      if (!l) { el.innerHTML = '<p class="kpi-sub">Hãy nhấn <strong>+ Mới</strong> để tạo Frontend đầu tiên.</p>'; return; }
+      const bnames = backendNames();
+      const dbOptions = ['<option value="">-- Không đặt (dùng fallback) --</option>']
+        .concat(bnames.map(bn => `<option value="${esc(bn)}" ${l.default_backend===bn?'selected':''}>${esc(bn)}</option>`))
+        .join('');
+      el.innerHTML = `
+        <div class="row" style="justify-content:space-between;margin-bottom:14px">
+          <h3 style="margin:0;color:var(--text);font-size:15px">Frontend: <span class="mono">${esc(l.name)}</span></h3>
+          <button class="danger" onclick="routingState.listeners.splice(${selFeIdx},1);selFeIdx=0;markDirty();renderAllRouting()">Xoá Frontend</button>
+        </div>
+        <div class="form-grid" style="margin-bottom:14px">
+          <label class="field">Tên Frontend<input class="mono" value="${esc(l.name)}" onchange="routingState.listeners[${selFeIdx}].name=this.value;markDirty();renderAllRouting()"></label>
+          <label class="field">Bind IP:Port<input class="mono" value="${esc(l.bind)}" onchange="routingState.listeners[${selFeIdx}].bind=this.value;markDirty();renderAllRouting()"></label>
+          <label class="field">Giao thức (Mode)
+            <select onchange="routingState.listeners[${selFeIdx}].protocol=this.value;routingState.listeners[${selFeIdx}].mode=(this.value==='tcp'||this.value==='udp'?this.value:'http');markDirty();renderAllRouting()">
+              <option value="http" ${l.protocol==='http'?'selected':''}>HTTP (L7)</option>
+              <option value="https" ${l.protocol==='https'?'selected':''}>HTTPS / TLS (L7)</option>
+              <option value="tcp" ${l.protocol==='tcp'?'selected':''}>TCP Raw (L4)</option>
+              <option value="udp" ${l.protocol==='udp'?'selected':''}>UDP Raw (L4)</option>
+            </select>
+          </label>
+          <label class="field">Default Backend<select onchange="routingState.listeners[${selFeIdx}].default_backend=this.value||null;markDirty();renderAllRouting()">${dbOptions}</select></label>
+        </div>
+        <div class="row" style="gap:18px;margin-bottom:16px">
+          <label class="toggle"><input type="checkbox" ${l.redirect_to_https?'checked':''} onchange="routingState.listeners[${selFeIdx}].redirect_to_https=this.checked;markDirty();renderAllRouting()"> Redirect HTTP → HTTPS</label>
+          <label style="font-size:12px;color:var(--muted)">HTTPS Port <input type="number" value="${l.https_port||443}" onchange="routingState.listeners[${selFeIdx}].https_port=Number(this.value);markDirty()" style="width:80px;margin-left:4px"></label>
+          <label class="toggle"><input type="checkbox" ${l.enable_http2?'checked':''} onchange="routingState.listeners[${selFeIdx}].enable_http2=this.checked;markDirty();renderAllRouting()"> HTTP/2</label>
+          <label class="toggle"><input type="checkbox" ${l.enable_http3?'checked':''} onchange="routingState.listeners[${selFeIdx}].enable_http3=this.checked;markDirty();renderAllRouting()"> HTTP/3 (QUIC)</label>
+        </div>
+        <div class="row" style="justify-content:space-between;margin-bottom:6px">
+          <span class="kpi-sub">Xem trước cú pháp HAProxy</span>
+          <button onclick="navigator.clipboard.writeText(haproxyPreview(routingState.listeners[${selFeIdx}]));toast('Đã copy cấu hình HAProxy')">Copy</button>
+        </div>
+        <pre class="mono" style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:12px;overflow-x:auto;color:#7dd3fc">${esc(haproxyPreview(l))}</pre>
+      `;
+    }
+
+    function addAclPreset(type) {
+      const l = routingState.listeners[selFeIdx];
+      if (!l) return;
+      l.acls = l.acls || [];
+      if (type === 'domain') l.acls.push({ name: 'is_app', criterion: 'hdr(host)', values: ['app.example.com'], ignore_case: true });
+      if (type === 'path') l.acls.push({ name: 'is_api', criterion: 'path_beg', values: ['/api/'], ignore_case: true });
+      if (type === 'ip') l.acls.push({ name: 'is_lan', criterion: 'src', values: ['10.0.0.0/8'], ignore_case: false });
+      if (type === 'method') l.acls.push({ name: 'is_write', criterion: 'method', values: ['POST', 'PUT', 'DELETE'], ignore_case: true });
+      markDirty();
+      renderAclDetail();
+      renderFeSidebars();
+    }
+
+    function renderAclDetail() {
+      const el = $('acl-detail');
+      if (!el) return;
+      const l = routingState.listeners[selFeIdx];
+      if (!l) { el.innerHTML = '<div class="card"><p class="kpi-sub">Chọn hoặc tạo Frontend trước.</p></div>'; return; }
+      l.acls = l.acls || [];
+      l.use_backend_rules = l.use_backend_rules || [];
+      const bnames = backendNames();
+
+      el.innerHTML = `
+        <div class="card">
+          <div class="row" style="justify-content:space-between;margin-bottom:10px">
+            <div>
+              <h3 style="margin:0;color:var(--text)">ACL Definitions — <span class="mono">${esc(l.name)}</span></h3>
+              <div class="kpi-sub">Mẫu nhanh: click để thêm đúng tiêu chí HAProxy</div>
+            </div>
+            <div class="row">
+              <button onclick="addAclPreset('domain')">+ Domain</button>
+              <button onclick="addAclPreset('path')">+ Path /api/</button>
+              <button onclick="addAclPreset('ip')">+ IP/CIDR</button>
+              <button onclick="addAclPreset('method')">+ Method</button>
+            </div>
+          </div>
+          <table>
+            <thead><tr><th>Tên ACL</th><th>Criterion</th><th>-i</th><th>Values (cách nhau dấu cách/phẩy)</th><th></th></tr></thead>
+            <tbody>
+              ${l.acls.length === 0 ? '<tr><td colspan="5" style="color:var(--muted)">Chưa có ACL nào. Chọn 1 mẫu nhanh ở trên để bắt đầu.</td></tr>' :
+                l.acls.map((a, aIdx) => `
+                <tr>
+                  <td><input class="mono" value="${esc(a.name)}" onchange="routingState.listeners[${selFeIdx}].acls[${aIdx}].name=this.value;markDirty()" style="width:130px"></td>
+                  <td><select onchange="routingState.listeners[${selFeIdx}].acls[${aIdx}].criterion=this.value;markDirty()">
+                    ${ACL_CRITERIA.map(c => `<option value="${c}" ${a.criterion===c?'selected':''}>${c}</option>`).join('')}
+                  </select></td>
+                  <td><input type="checkbox" ${a.ignore_case!==false?'checked':''} onchange="routingState.listeners[${selFeIdx}].acls[${aIdx}].ignore_case=this.checked;markDirty()"></td>
+                  <td><input class="mono" value="${esc((a.values||[]).join(' '))}" onchange="routingState.listeners[${selFeIdx}].acls[${aIdx}].values=this.value.split(/[\s,]+/).filter(Boolean);markDirty()" style="width:100%"></td>
+                  <td><button class="danger" onclick="routingState.listeners[${selFeIdx}].acls.splice(${aIdx},1);markDirty();renderAclDetail();renderFeSidebars()">Xoá</button></td>
+                </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+
+        <div class="card">
+          <div class="row" style="justify-content:space-between;margin-bottom:10px">
+            <div>
+              <h3 style="margin:0;color:var(--text)">use_backend Rules (ưu tiên từ trên xuống)</h3>
+              <div class="kpi-sub">Hỗ trợ điều kiện <code>!</code> (NOT), <code>&amp;&amp;</code> / dấu cách (AND), <code>||</code> (OR). Fallback: <strong>${esc(l.default_backend || 'chưa đặt')}</strong></div>
+            </div>
+            <button class="primary" onclick="addUseBackendRow(${selFeIdx})">+ Thêm Rule</button>
+          </div>
+          <table>
+            <thead><tr><th>#</th><th>Đích (Backend)</th><th>Điều kiện (if ...)</th><th>Thứ tự</th></tr></thead>
+            <tbody>
+              ${l.use_backend_rules.length === 0 ? '<tr><td colspan="4" style="color:var(--muted)">Chưa có rule nào. Mọi request sẽ đi vào default_backend.</td></tr>' :
+                l.use_backend_rules.map((r, rIdx) => `
+                <tr>
+                  <td class="mono">${rIdx + 1}</td>
+                  <td><select onchange="routingState.listeners[${selFeIdx}].use_backend_rules[${rIdx}].backend=this.value;markDirty()">
+                    ${bnames.map(bn => `<option value="${esc(bn)}" ${r.backend===bn?'selected':''}>${esc(bn)}</option>`).join('')}
+                  </select></td>
+                  <td><input class="mono" value="${esc(r.condition)}" onchange="routingState.listeners[${selFeIdx}].use_backend_rules[${rIdx}].condition=this.value;markDirty()" style="width:100%" placeholder="is_api && !is_lan"></td>
+                  <td class="row" style="gap:4px">
+                    <button title="Ưu tiên cao hơn" onclick="moveUseBackend(${selFeIdx},${rIdx},-1)">↑</button>
+                    <button title="Ưu tiên thấp hơn" onclick="moveUseBackend(${selFeIdx},${rIdx},1)">↓</button>
+                    <button class="danger" onclick="routingState.listeners[${selFeIdx}].use_backend_rules.splice(${rIdx},1);markDirty();renderAclDetail();renderFeSidebars()">Xoá</button>
+                  </td>
+                </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    function renderBeSidebar() {
+      const el = $('be-sidebar');
+      if (!el) return;
+      el.innerHTML = routingState.backends.length === 0
+        ? '<p class="kpi-sub">Chưa có backend pool nào.</p>'
+        : routingState.backends.map((b, idx) => `
+          <button type="button" class="list-item ${idx===selBeIdx?'active':''}" onclick="selBeIdx=${idx};renderBeSidebar();renderBeDetail()">
+            <span class="list-item-title"><span>${esc(b.name)}</span><span class="badge info">${esc(b.algorithm)}</span></span>
+            <span class="kpi-sub">${(b.servers||[]).length} server · HC: ${(b.healthcheck&&b.healthcheck.enabled)?'ON':'OFF'}</span>
+          </button>`).join('');
+    }
+
+    function renderBeDetail() {
+      const el = $('be-detail');
+      if (!el) return;
+      const b = routingState.backends[selBeIdx];
+      if (!b) { el.innerHTML = '<p class="kpi-sub">Nhấn <strong>+ Mới</strong> để tạo Backend Pool.</p>'; return; }
+      b.servers = b.servers || [];
+      b.healthcheck = b.healthcheck || { enabled: true, type: 'http', path: '/health', interval_secs: 10, timeout_secs: 3, healthy_threshold: 2, unhealthy_threshold: 2, expected_status: [200, 204] };
+      el.innerHTML = `
+        <div class="row" style="justify-content:space-between;margin-bottom:14px">
+          <h3 style="margin:0;color:var(--text);font-size:15px">Backend: <span class="mono">${esc(b.name)}</span></h3>
+          <button class="danger" onclick="routingState.backends.splice(${selBeIdx},1);selBeIdx=0;markDirty();renderAllRouting()">Xoá Pool</button>
+        </div>
+        <div class="form-grid" style="margin-bottom:16px">
+          <label class="field">Tên Pool<input class="mono" value="${esc(b.name)}" onchange="routingState.backends[${selBeIdx}].name=this.value;markDirty();renderBeSidebar();renderFeDetail()"></label>
+          <label class="field">Thuật toán cân bằng tải
+            <select onchange="routingState.backends[${selBeIdx}].algorithm=this.value;markDirty();renderBeSidebar()">
+              <option value="round_robin" ${b.algorithm==='round_robin'?'selected':''}>round_robin (Luân phiên)</option>
+              <option value="least_conn" ${b.algorithm==='least_conn'?'selected':''}>least_conn (Ít kết nối nhất)</option>
+              <option value="weighted" ${b.algorithm==='weighted'?'selected':''}>weighted (Theo trọng số)</option>
+              <option value="ip_hash" ${b.algorithm==='ip_hash'?'selected':''}>ip_hash (Cố định theo IP)</option>
+            </select>
+          </label>
+          <label class="field">Sticky Cookie (tuỳ chọn)<input class="mono" value="${esc(b.sticky_cookie||'')}" onchange="routingState.backends[${selBeIdx}].sticky_cookie=this.value||null;markDirty()" placeholder="RUSK_STICKY"></label>
+          <label class="field">Max Retries<input type="number" value="${b.max_retries||0}" onchange="routingState.backends[${selBeIdx}].max_retries=Number(this.value);markDirty()"></label>
+          <label class="field">Passive Fail Threshold<input type="number" value="${b.passive_fail_threshold||3}" onchange="routingState.backends[${selBeIdx}].passive_fail_threshold=Number(this.value);markDirty()"></label>
+          <label class="field">Circuit Open (giây)<input type="number" value="${b.circuit_open_secs||30}" onchange="routingState.backends[${selBeIdx}].circuit_open_secs=Number(this.value);markDirty()"></label>
+          <label class="field">Healthcheck Type
+            <select onchange="routingState.backends[${selBeIdx}].healthcheck.type=this.value;markDirty()">
+              <option value="http" ${b.healthcheck.type==='http'?'selected':''}>HTTP</option>
+              <option value="tcp" ${b.healthcheck.type==='tcp'?'selected':''}>TCP</option>
+            </select>
+          </label>
+          <label class="field">Healthcheck Path<input class="mono" value="${esc(b.healthcheck.path||'/health')}" onchange="routingState.backends[${selBeIdx}].healthcheck.path=this.value;markDirty()"></label>
+          <label class="field">Interval (giây)<input type="number" value="${b.healthcheck.interval_secs||10}" onchange="routingState.backends[${selBeIdx}].healthcheck.interval_secs=Number(this.value);markDirty()"></label>
+          <label class="field">Timeout (giây)<input type="number" value="${b.healthcheck.timeout_secs||3}" onchange="routingState.backends[${selBeIdx}].healthcheck.timeout_secs=Number(this.value);markDirty()"></label>
+        </div>
+        <label class="toggle" style="margin-bottom:14px"><input type="checkbox" ${b.healthcheck.enabled?'checked':''} onchange="routingState.backends[${selBeIdx}].healthcheck.enabled=this.checked;markDirty();renderBeSidebar()"> Bật Active Healthcheck</label>
+
+        <div class="row" style="justify-content:space-between;margin-bottom:8px">
+          <h4 style="font-size:12px;color:var(--muted);text-transform:uppercase">Upstream Servers</h4>
+          <button onclick="addBackendServer(${selBeIdx})">+ Thêm Server</button>
+        </div>
+        <table>
+          <thead><tr><th>Server URL (http:// / https:// / host:port)</th><th>Weight</th><th>Maint</th><th></th></tr></thead>
+          <tbody>
+            ${b.servers.map((s, sIdx) => `
+              <tr>
+                <td><input class="mono" value="${esc(s.url)}" onchange="routingState.backends[${selBeIdx}].servers[${sIdx}].url=this.value;markDirty()" style="width:100%"></td>
+                <td><input type="number" value="${s.weight||1}" onchange="routingState.backends[${selBeIdx}].servers[${sIdx}].weight=Number(this.value);markDirty()" style="width:75px"></td>
+                <td><input type="checkbox" title="Maintenance mode" ${s.maintenance?'checked':''} onchange="routingState.backends[${selBeIdx}].servers[${sIdx}].maintenance=this.checked;markDirty()"></td>
+                <td><button class="danger" onclick="routingState.backends[${selBeIdx}].servers.splice(${sIdx},1);markDirty();renderBeDetail()">Xoá</button></td>
+              </tr>`).join('')}
+          </tbody>
+        </table>
+      `;
+    }
+
+    function renderHdrDetail() {
+      const el = $('hdr-detail');
+      if (!el) return;
+      const l = routingState.listeners[selFeIdx];
+      if (!l) { el.innerHTML = '<div class="card"><p class="kpi-sub">Chọn Frontend trước.</p></div>'; return; }
+      l.request_headers = l.request_headers || [];
+      l.response_headers = l.response_headers || [];
+      l.rewrites = l.rewrites || [];
+      el.innerHTML = `
+        <div class="card">
+          <div class="row" style="justify-content:space-between;margin-bottom:8px">
+            <h3 style="margin:0;color:var(--text)">Request Headers (<code>http-request</code>) — ${esc(l.name)}</h3>
+            <button onclick="routingState.listeners[${selFeIdx}].request_headers.push({action:'set',name:'X-Custom',value:'1'});markDirty();renderHdrDetail()">+ Thêm</button>
+          </div>
+          <table>
+            <thead><tr><th>Action</th><th>Header Name</th><th>Value</th><th></th></tr></thead>
+            <tbody>
+              ${l.request_headers.length===0 ? '<tr><td colspan="4" style="color:var(--muted)">Không có rule nào</td></tr>' :
+                l.request_headers.map((h, i) => `<tr>
+                  <td><select onchange="routingState.listeners[${selFeIdx}].request_headers[${i}].action=this.value;markDirty()"><option value="set" ${h.action==='set'?'selected':''}>set</option><option value="del" ${h.action==='del'?'selected':''}>del</option></select></td>
+                  <td><input class="mono" value="${esc(h.name)}" onchange="routingState.listeners[${selFeIdx}].request_headers[${i}].name=this.value;markDirty()"></td>
+                  <td><input class="mono" value="${esc(h.value||'')}" onchange="routingState.listeners[${selFeIdx}].request_headers[${i}].value=this.value;markDirty()" style="width:100%"></td>
+                  <td><button class="danger" onclick="routingState.listeners[${selFeIdx}].request_headers.splice(${i},1);markDirty();renderHdrDetail()">Xoá</button></td>
+                </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+
+        <div class="card">
+          <div class="row" style="justify-content:space-between;margin-bottom:8px">
+            <h3 style="margin:0;color:var(--text)">Response Headers (<code>http-response</code>)</h3>
+            <button onclick="routingState.listeners[${selFeIdx}].response_headers.push({action:'del',name:'Server',value:''});markDirty();renderHdrDetail()">+ Thêm</button>
+          </div>
+          <table>
+            <thead><tr><th>Action</th><th>Header Name</th><th>Value</th><th></th></tr></thead>
+            <tbody>
+              ${l.response_headers.length===0 ? '<tr><td colspan="4" style="color:var(--muted)">Không có rule nào</td></tr>' :
+                l.response_headers.map((h, i) => `<tr>
+                  <td><select onchange="routingState.listeners[${selFeIdx}].response_headers[${i}].action=this.value;markDirty()"><option value="set" ${h.action==='set'?'selected':''}>set</option><option value="del" ${h.action==='del'?'selected':''}>del</option></select></td>
+                  <td><input class="mono" value="${esc(h.name)}" onchange="routingState.listeners[${selFeIdx}].response_headers[${i}].name=this.value;markDirty()"></td>
+                  <td><input class="mono" value="${esc(h.value||'')}" onchange="routingState.listeners[${selFeIdx}].response_headers[${i}].value=this.value;markDirty()" style="width:100%"></td>
+                  <td><button class="danger" onclick="routingState.listeners[${selFeIdx}].response_headers.splice(${i},1);markDirty();renderHdrDetail()">Xoá</button></td>
+                </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+
+        <div class="card">
+          <div class="row" style="justify-content:space-between;margin-bottom:8px">
+            <h3 style="margin:0;color:var(--text)">Path Rewrite Rules</h3>
+            <button onclick="routingState.listeners[${selFeIdx}].rewrites.push({strip_prefix:'/api',match_regex:'',replace_with:''});markDirty();renderHdrDetail()">+ Thêm</button>
+          </div>
+          <table>
+            <thead><tr><th>Strip Prefix</th><th>Match Regex</th><th>Replace With</th><th></th></tr></thead>
+            <tbody>
+              ${l.rewrites.length===0 ? '<tr><td colspan="4" style="color:var(--muted)">Không có rule nào</td></tr>' :
+                l.rewrites.map((rw, i) => `<tr>
+                  <td><input class="mono" value="${esc(rw.strip_prefix||'')}" onchange="routingState.listeners[${selFeIdx}].rewrites[${i}].strip_prefix=this.value;markDirty()" placeholder="/api"></td>
+                  <td><input class="mono" value="${esc(rw.match_regex||'')}" onchange="routingState.listeners[${selFeIdx}].rewrites[${i}].match_regex=this.value;markDirty()" placeholder="^/old/(.*)$"></td>
+                  <td><input class="mono" value="${esc(rw.replace_with||'')}" onchange="routingState.listeners[${selFeIdx}].rewrites[${i}].replace_with=this.value;markDirty()" placeholder="/new/$1"></td>
+                  <td><button class="danger" onclick="routingState.listeners[${selFeIdx}].rewrites.splice(${i},1);markDirty();renderHdrDetail()">Xoá</button></td>
+                </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    function addBackendPool() {
+      routingState.backends.push({
+        name: 'pool_' + (routingState.backends.length + 1),
+        algorithm: 'round_robin',
+        servers: [{ url: 'http://127.0.0.1:9001', weight: 1 }],
+        healthcheck: { enabled: true, type: 'http', path: '/health', interval_secs: 10, timeout_secs: 3, healthy_threshold: 2, unhealthy_threshold: 2, expected_status: [200, 204] },
+      });
+      selBeIdx = routingState.backends.length - 1;
+      markDirty();
+      renderAllRouting();
+    }
+
+    function addBackendServer(bIdx) {
+      routingState.backends[bIdx].servers.push({ url: 'http://127.0.0.1:9003', weight: 1 });
+      markDirty();
+      renderBeDetail();
+      renderBeSidebar();
+    }
+
+    const ACL_CRITERIA = [
+      'hdr(host)', 'hdr_end(host)', 'hdr_beg(host)', 'hdr_sub(host)', 'hdr_reg(host)',
+      'path', 'path_beg', 'path_end', 'path_sub', 'path_reg',
+      'method', 'src'
+    ];
+
+    function haproxyPreview(l) {
+      const lines = [];
+      lines.push(`frontend ${l.name}`);
+      lines.push(`    bind ${l.bind}${l.protocol==='https' ? ' ssl' : ''}${l.enable_http3 ? ' quic' : ''}`);
+      if (l.protocol === 'tcp') lines.push(`    mode tcp`);
+      if (l.protocol === 'udp') lines.push(`    mode udp`);
+      if (l.redirect_to_https) lines.push(`    redirect scheme https code 301 if !{ ssl_fc }`);
+      (l.acls || []).forEach(a => {
+        const ic = a.ignore_case ? ' -i' : '';
+        lines.push(`    acl ${a.name} ${a.criterion}${ic} ${(a.values || []).join(' ')}`);
+      });
+      (l.use_backend_rules || []).forEach(r => {
+        lines.push(`    use_backend ${r.backend} if ${r.condition}`);
+      });
+      if (l.default_backend) lines.push(`    default_backend ${l.default_backend}`);
+      return lines.join('\n');
+    }
+
+    function renderRoutingEditors() {
+      renderAllRouting();
+    }
+
+    function addAclRow(lIdx) {
+      routingState.listeners[lIdx].acls.push({ name: 'host_app', criterion: 'hdr(host)', values: ['app.example.com'], ignore_case: true });
+      markDirty();
+      renderAllRouting();
+    }
+
+    function addUseBackendRow(lIdx) {
+      const bnames = backendNames();
+      const firstAcl = (routingState.listeners[lIdx].acls[0] && routingState.listeners[lIdx].acls[0].name) || 'is_app';
+      routingState.listeners[lIdx].use_backend_rules.push({ backend: bnames[0] || 'default_pool', condition: firstAcl });
+      markDirty();
+      renderAllRouting();
+    }
+
+    function moveUseBackend(lIdx, rIdx, dir) {
+      const arr = routingState.listeners[lIdx].use_backend_rules;
+      const target = rIdx + dir;
+      if (target < 0 || target >= arr.length) return;
+      [arr[rIdx], arr[target]] = [arr[target], arr[rIdx]];
+      markDirty();
+      renderAclDetail();
+    }
+
+    function addListenerRow() {
+      routingState.listeners.push({
+        name: 'frontend-' + (routingState.listeners.length + 1),
+        bind: '0.0.0.0:8081',
+        protocol: 'http',
+        mode: 'http',
+        redirect_to_https: false,
+        https_port: 8443,
+        enable_http2: true,
+        enable_http3: false,
+        acls: [],
+        use_backend_rules: [],
+        default_backend: null,
+        request_headers: [],
+        response_headers: [],
+        rewrites: [],
+      });
+      selFeIdx = routingState.listeners.length - 1;
+      markDirty();
+      renderAllRouting();
+    }
+
+    function addRouteRow() {
+      const defBackend = (routingState.backends[0] && routingState.backends[0].name) || 'default_pool';
+      routingState.routes.push({ name: 'route-' + (routingState.routes.length + 1), host: 'example.com', path_prefix: '/', backend: defBackend, strip_prefix: false });
+      markDirty();
+      renderAllRouting();
+    }
+
+    async function saveRouting() {
+      const payload = {
+        listeners: routingState.listeners,
+        routes: routingState.routes,
+        backends: routingState.backends,
+      };
+      const r = await fetch('/api/routing', { method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+      const data = await r.json();
+      if (r.ok) {
+        markDirty(false);
+        toast(data.restart_required ? 'Đã lưu! Khởi động lại để áp dụng đổi IP/Port Listener.' : 'Đã lưu & áp dụng Frontends/ACLs/Backends!');
+        loadOverview();
+      } else {
+        toast('Lỗi: ' + (data.error || 'không thể lưu'));
+      }
+    }
+
+    checkAuthStatus();
+
+    function applyAcmePreset() {
+      const val = $('acme-preset').value;
+      if (val !== 'custom') $('acme-url').value = val;
+    }
+
+    async function loadAcmeStatuses() {
+      const data = await fetch('/api/tls/acme').then(r => r.json());
+      const sts = data.statuses || [];
+      $('acme-status-table').innerHTML = sts.length === 0
+        ? '<tr><td colspan="3" style="color:var(--muted)">Chưa có tác vụ ACME nào</td></tr>'
+        : sts.map(s => `
+          <tr>
+            <td class="mono">${esc(s.domain)}</td>
+            <td><span class="badge ${s.status==='valid'?'ok':s.status==='error'?'err':'warn'}">${esc(s.status)}</span></td>
+            <td style="font-size:12px">${esc(s.message)}</td>
+          </tr>`).join('');
+    }
+
+    async function loadAcme() {
+      const data = await fetch('/api/tls/acme').then(r => r.json());
+      const c = data.config || {};
+      $('acme-enabled').checked = !!c.enabled;
+      $('acme-email').value = c.email || '';
+      $('acme-url').value = c.directory_url || 'https://acme-v02.api.letsencrypt.org/directory';
+      if (c.directory_url === 'https://acme-v02.api.letsencrypt.org/directory') $('acme-preset').value = c.directory_url;
+      else if (c.directory_url === 'https://acme-staging-v02.api.letsencrypt.org/directory') $('acme-preset').value = c.directory_url;
+      else $('acme-preset').value = 'custom';
+      $('acme-renew-days').value = c.renew_before_days || 30;
+      $('acme-domains').value = (c.domains || []).join('\n');
+      loadAcmeStatuses();
+    }
+
+    async function saveAcme() {
+      const body = {
+        enabled: $('acme-enabled').checked,
+        email: $('acme-email').value.trim(),
+        directory_url: $('acme-url').value.trim(),
+        domains: $('acme-domains').value.split('\n').map(s => s.trim()).filter(Boolean),
+        renew_before_days: Number($('acme-renew-days').value) || 30,
+      };
+      const r = await fetch('/api/tls/acme', { method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
+      toast(r.ok ? 'Đã lưu cấu hình Let\'s Encrypt vào config.toml' : 'Lỗi lưu cấu hình ACME');
+      return r.ok;
+    }
+
+    async function issueAcme(force) {
+      const ok = await saveAcme();
+      if (!ok) return;
+      const r = await fetch('/api/tls/acme/issue', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ force }) });
+      const data = await r.json();
+      toast(r.ok ? 'Đang yêu cầu chứng chỉ cho: ' + (data.domains || []).join(', ') : (data.error || 'Lỗi ACME'));
+      setTimeout(loadAcme, 1000);
+    }
+
+    async function addBan() {
+      const ip = $('ban-ip').value.trim();
+      const reason = $('ban-reason').value.trim() || 'Manual ban from dashboard';
+      const duration_secs = Number($('ban-duration').value) || 0;
+      const r = await fetch('/api/bans', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ ip, reason, duration_secs }),
+      });
+      if (r.ok) { $('ban-ip').value = ''; $('ban-reason').value = ''; toast('Đã chặn IP ' + ip); loadBans(); loadOverview(); }
+      else { toast('IP không hợp lệ'); }
+    }
+
+    async function unban(ip) {
+      await fetch('/api/bans/' + encodeURIComponent(ip), { method: 'DELETE' });
+      toast('Đã gỡ chặn IP ' + ip);
+      loadBans(); loadOverview();
+    }
+
+    async function loadTls() {
+      const q = ($('tls-filter') && $('tls-filter').value.trim().toLowerCase()) || '';
+      const allCerts = await fetch('/api/tls').then(r => r.json());
+      const list = allCerts.filter(c => !q || String(c.domain || '').toLowerCase().includes(q));
+      $('tls-table').innerHTML = list.map(c => {
+        const expCls = c.expiry_status === 'expired' || c.expiry_status === 'critical' ? 'err' : c.expiry_status === 'warning' ? 'warn' : 'ok';
+        const expText = c.days_left != null ? `${c.days_left} ngày` : (c.source === 'self-signed' ? 'dev' : '-');
+        return `
+        <tr>
+          <td class="mono">${esc(c.domain)}</td>
+          <td><span class="badge ${c.source === 'acme' ? 'ok' : 'info'}">${esc(c.source)}</span></td>
+          <td><span class="badge ${expCls}">${esc(expText)}</span></td>
+          <td class="mono">${esc(c.cert_path || 'in-memory')}</td>
+          <td>${c.source !== 'self-signed' ? `<button class="danger" onclick="deleteCert('${esc(c.domain)}')">Xoá</button>` : ''}</td>
+        </tr>`;
+      }).join('');
+
+      const bindSel = $('bind-cert');
+      if (bindSel) {
+        const realCerts = allCerts.filter(c => c.source !== 'self-signed');
+        bindSel.innerHTML = realCerts.length === 0
+          ? '<option value="">-- Chưa có chứng chỉ --</option>'
+          : realCerts.map(c => `<option value="${esc(c.domain)}">${esc(c.domain)} (${esc(c.source)})</option>`).join('');
+      }
+      loadTlsBindings();
+    }
+
+    async function loadTlsBindings() {
+      const tbody = $('tls-bindings-table');
+      if (!tbody) return;
+      const list = await fetch('/api/tls/bindings').then(r => r.json()).catch(() => []);
+      tbody.innerHTML = list.length === 0
+        ? '<tr><td colspan="3" style="color:var(--muted)">Chưa có gán thủ công nào (tự khớp exact/wildcard SNI).</td></tr>'
+        : list.map(b => `
+          <tr>
+            <td class="mono">${esc(b.domain)}</td>
+            <td class="mono"><span class="badge info">${esc(b.cert_domain)}</span></td>
+            <td><button class="danger" onclick="removeTlsBinding('${esc(b.domain)}')">Gỡ</button></td>
+          </tr>`).join('');
+    }
+
+    async function addTlsBinding() {
+      const domain = $('bind-domain').value.trim();
+      const cert_domain = $('bind-cert').value;
+      if (!domain || !cert_domain) { toast('Hãy nhập domain và chọn chứng chỉ'); return; }
+      const r = await fetch('/api/tls/bindings', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ domain, cert_domain }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok) {
+        $('bind-domain').value = '';
+        toast(`Đã gán ${domain} → ${cert_domain}`);
+        loadTlsBindings();
+      } else {
+        toast(d.error || 'Lỗi gán chứng chỉ');
+      }
+    }
+
+    async function removeTlsBinding(domain) {
+      await fetch('/api/tls/bindings/' + encodeURIComponent(domain), { method: 'DELETE' });
+      toast('Đã gỡ gán SSL cho ' + domain);
+      loadTlsBindings();
+    }
+
+    async function purgeExpiredCerts() {
+      if (!window.confirm('Xoá toàn bộ chứng chỉ SSL đã hết hạn (RAM, ổ đĩa và config.toml)?')) return;
+      const r = await fetch('/api/tls/purge-expired', { method: 'POST' });
+      const d = await r.json().catch(() => ({}));
+      toast(r.ok ? `Đã xoá ${d.count ?? 0} chứng chỉ hết hạn` : (d.error || 'Lỗi xoá SSL'));
+      loadTls();
+      loadAcme();
+    }
+
+    async function loadAudit() {
+      const [backups, events, nodes, proposals] = await Promise.all([
+        fetch('/api/config/backups').then(r => r.json()),
+        fetch('/api/audit').then(r => r.json()),
+        fetch('/api/nodes').then(r => r.json()).catch(() => []),
+        fetch('/api/config/proposals').then(r => r.json()).catch(() => []),
+      ]);
+      $('proposals-table').innerHTML = proposals.length === 0
+        ? '<tr><td colspan="6" style="color:var(--muted)">Không có đề xuất thay đổi nào đang chờ duyệt.</td></tr>'
+        : proposals.map(p => `
+          <tr>
+            <td class="mono">${esc(p.id)}</td>
+            <td>${esc(p.summary)}</td>
+            <td>${esc(p.author)}</td>
+            <td><span class="badge ${p.status==='approved'?'ok':p.status==='rejected'?'err':'warn'}">${esc(p.status)}</span></td>
+            <td>${esc(p.reviewed_by || '-')}</td>
+            <td class="row" style="gap:4px">
+              ${p.status==='pending' ? `<button class="primary" onclick="reviewProposal('${esc(p.id)}','approve')">Duyệt</button><button class="danger" onclick="reviewProposal('${esc(p.id)}','reject')">Từ chối</button>` : ''}
+            </td>
+          </tr>`).join('');
+      $('nodes-table').innerHTML = nodes.length === 0
+        ? '<tr><td colspan="6" style="color:var(--muted)">Chưa có node phụ nào đăng ký.</td></tr>'
+        : nodes.map(n => `
+          <tr>
+            <td class="mono">${esc(n.id)}</td>
+            <td>${esc(n.hostname)}</td>
+            <td><span class="badge">${esc(n.group)}</span></td>
+            <td class="mono">${esc(n.config_version)}</td>
+            <td><span class="badge ${n.status==='healthy'?'ok':'err'}">${esc(n.status)}</span></td>
+            <td>${fmtTime(n.last_heartbeat)}</td>
+          </tr>`).join('');
+      $('backups-table').innerHTML = backups.length === 0
+        ? '<tr><td colspan="4" style="color:var(--muted)">Chưa có snapshot nào. Snapshot tự động tạo mỗi khi bạn lưu cấu hình.</td></tr>'
+        : backups.map(b => `
+          <tr>
+            <td class="mono">${esc(b.name)}</td>
+            <td>${b.size_bytes} B</td>
+            <td>${fmtTime(b.created_at)}</td>
+            <td class="row" style="gap:4px">
+              <button onclick="showBackupDiff('${esc(b.name)}')">Diff</button>
+              <button class="danger" onclick="rollbackConfig('${esc(b.name)}')">Rollback</button>
+            </td>
+          </tr>`).join('');
+
+      $('audit-table').innerHTML = events.length === 0
+        ? '<tr><td colspan="6" style="color:var(--muted)">Chưa có sự kiện audit nào.</td></tr>'
+        : events.map(e => `
+          <tr>
+            <td>${fmtTime(e.timestamp)}</td>
+            <td><strong>${esc(e.actor)}</strong> <span class="badge">${esc(e.role)}</span></td>
+            <td class="mono">${esc(e.client_ip)}</td>
+            <td class="mono">${esc(e.action)}</td>
+            <td><span class="badge ${e.status==='success'?'ok':e.status==='denied'?'warn':'err'}">${esc(e.status)}</span></td>
+            <td style="font-size:12px">${esc(e.details)}</td>
+          </tr>`).join('');
+    }
+
+    async function reviewProposal(id, action) {
+      const r = await fetch(`/api/config/proposals/${encodeURIComponent(id)}/${action}`, { method: 'POST' });
+      const d = await r.json().catch(() => ({}));
+      toast(r.ok ? (action==='approve' ? 'Đã duyệt & áp dụng cấu hình!' : 'Đã từ chối đề xuất') : (d.error || 'Lỗi'));
+      loadAudit();
+      loadOverview();
+    }
+
+    async function exportFullBackup() {
+      const r = await fetch('/api/backup/export');
+      if (!r.ok) { toast('Chỉ admin mới được export backup'); return; }
+      const d = await r.json();
+      await navigator.clipboard.writeText(JSON.stringify(d, null, 2));
+      toast('Đã copy Backup Bundle JSON vào clipboard!');
+    }
+
+    async function restoreFullBackup() {
+      const raw = window.prompt('Dán JSON Backup Bundle cần khôi phục:');
+      if (!raw) return;
+      try {
+        const bundle = JSON.parse(raw);
+        const r = await fetch('/api/backup/restore', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(bundle) });
+        const d = await r.json().catch(() => ({}));
+        toast(r.ok ? `Đã restore backup (${d.apps_imported} apps)!` : (d.error || 'Lỗi restore'));
+        loadAudit();
+        loadOverview();
+      } catch (e) {
+        toast('JSON không hợp lệ');
+      }
+    }
+
+    async function showBackupDiff(name) {
+      const d = await fetch('/api/config/backups/' + encodeURIComponent(name) + '/diff').then(r => r.json());
+      const box = $('backup-diff-box');
+      box.classList.remove('hidden');
+      box.textContent = (d.diff && d.diff.length) ? d.diff.join('\n') : 'Không có khác biệt so với cấu hình đang chạy.';
+    }
+
+    async function purgeHttpCache() {
+      const r = await fetch('/api/cache/purge', { method: 'POST' });
+      const d = await r.json().catch(() => ({}));
+      toast(r.ok ? `Đã xoá ${d.purged ?? 0} mục HTTP cache` : (d.error || 'Lỗi purge cache'));
+    }
+
+    async function rollbackConfig(name) {
+      if (!window.confirm(`Rollback cấu hình về bản "${name}"?`)) return;
+      const r = await fetch('/api/config/rollback/' + encodeURIComponent(name), { method: 'POST' });
+      const d = await r.json().catch(() => ({}));
+      toast(r.ok ? `Đã rollback về ${name}` : (d.error || 'Lỗi rollback'));
+      loadAudit();
+      loadOverview();
+    }
+
+    async function importP12() {
+      const domain = $('p12-domain').value.trim();
+      const fileInput = $('p12-file');
+      const password = $('p12-pass').value;
+      const file = fileInput.files && fileInput.files[0];
+      if (!domain || !file) { toast('Hãy nhập domain và chọn file .p12 / .pfx'); return; }
+      const reader = new FileReader();
+      reader.onload = async e => {
+        const b64 = e.target.result;
+        const r = await fetch('/api/tls/import-p12', {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({ domain, p12_base64: b64, password }),
+        });
+        const d = await r.json().catch(() => ({}));
+        if (r.ok) {
+          $('p12-domain').value = '';
+          $('p12-pass').value = '';
+          fileInput.value = '';
+          toast(`Đã import .p12/.pfx cho ${d.domain} (còn ${d.days_left ?? '?'} ngày)`);
+          loadTls();
+        } else {
+          toast(d.error || 'Lỗi import .p12/.pfx');
+        }
+      };
+      reader.readAsDataURL(file);
+    }
+
+    async function uploadCert() {
+      const body = { domain: $('tls-domain').value.trim(), cert_pem: $('tls-cert').value, key_pem: $('tls-key').value };
+      const r = await fetch('/api/tls', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
+      toast(r.ok ? 'Đã nạp chứng chỉ TLS' : 'Lỗi nạp chứng chỉ');
+      if (r.ok) { $('tls-domain').value = ''; $('tls-cert').value = ''; $('tls-key').value = ''; loadTls(); }
+    }
+
+    async function deleteCert(domain) {
+      await fetch('/api/tls/' + encodeURIComponent(domain), { method: 'DELETE' });
+      loadTls();
+    }
+
+    async function allowWafRuleOnPath(rule, path) {
+      const pathOnly = (path || '/').split('?')[0] || '/';
+      const r = await fetch('/api/waf/exceptions', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ rule, path_prefix: pathOnly }),
+      });
+      toast(r.ok ? `Đã allow rule ${rule} trên ${pathOnly}` : 'Lỗi thêm rule exception');
+    }
+
+    async function loadEvents() {
+      const list = await fetch('/api/events').then(r => r.json());
+      $('events-table').innerHTML = list.length === 0
+        ? '<tr><td colspan="7" style="color:var(--muted)">Chưa có sự kiện bảo mật nào</td></tr>'
+        : list.map(e => `
+          <tr>
+            <td>${fmtTime(e.timestamp)}</td>
+            <td class="mono">${esc(e.client_ip)}</td>
+            <td><span class="badge ${e.category === 'waf' ? 'err' : 'warn'}">${esc(e.category)}</span></td>
+            <td>${esc(e.action)}</td>
+            <td class="mono">${esc(e.rule)}</td>
+            <td class="mono">${esc(e.method)} ${esc(e.path)}</td>
+            <td class="row" style="gap:4px">
+              <button class="danger" onclick="quickBan('${esc(e.client_ip)}')">Ban IP</button>
+              ${e.category === 'waf' ? `<button onclick="allowWafRuleOnPath('${esc(e.rule)}','${esc(e.path)}')">Allow rule</button>` : ''}
+            </td>
+          </tr>`).join('');
+    }
+
+    async function loadLogs() {
+      const q = ($('log-q') && $('log-q').value.trim()) || '';
+      const st = ($('log-status') && $('log-status').value) || '';
+      const params = new URLSearchParams();
+      if (q) params.set('q', q);
+      if (st) params.set('status', st);
+      const list = await fetch('/api/logs?' + params.toString()).then(r => r.json());
+      $('logs-table').innerHTML = list.length === 0
+        ? '<tr><td colspan="9" style="color:var(--muted)">Chưa có request nào</td></tr>'
+        : list.map(l => {
+          const stCls = l.status >= 500 ? 'err' : l.status >= 400 ? 'warn' : 'ok';
+          return `<tr>
+            <td>${fmtTime(l.timestamp)}</td>
+            <td class="mono">${esc(l.client_ip)}</td>
+            <td><span class="badge info">${esc(l.protocol)}</span></td>
+            <td class="mono" style="color:var(--accent)">${esc(l.host || '-')}</td>
+            <td class="mono">${esc(l.method)}</td>
+            <td class="mono">${esc(l.path)}</td>
+            <td><span class="badge ${stCls}">${l.status}</span></td>
+            <td>${l.latency_ms} ms</td>
+            <td class="mono">${esc(l.backend)}</td>
+          </tr>`;
+        }).join('');
+    }
+
+    function loadImportFile(input) {
+      const file = input.files && input.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = e => { $('import-content').value = e.target.result || ''; };
+      reader.readAsText(file);
+    }
+
+    async function previewImport() {
+      const body = {
+        format: $('import-format').value,
+        content: $('import-content').value,
+      };
+      const r = await fetch('/api/import/preview', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
+      const data = await r.json();
+      if (!r.ok) { toast(data.error || 'Lỗi phân tích'); return; }
+      $('import-preview-card').classList.remove('hidden');
+      $('import-detected-fmt').textContent = (data.format || '').toUpperCase();
+      $('import-warnings').innerHTML = (data.warnings || []).map(w => '⚠ ' + esc(w)).join('<br>');
+      $('import-preview-json').textContent = JSON.stringify({ listeners: data.listeners, backends: data.backends }, null, 2);
+    }
+
+    async function applyImport() {
+      const body = {
+        format: $('import-format').value,
+        mode: $('import-mode').value,
+        content: $('import-content').value,
+      };
+      const r = await fetch('/api/import/apply', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
+      const data = await r.json();
+      if (r.ok) {
+        toast(`Đã import ${data.listeners_imported} frontend & ${data.backends_imported} backend (${data.format})!`);
+        loadOverview();
+      } else {
+        toast('Lỗi import: ' + (data.error || 'không hợp lệ'));
+      }
+    }
+
+    async function loadApiKeys() {
+      const r = await fetch('/api/api-keys');
+      if (!r.ok) return;
+      const list = await r.json();
+      $('ak-table').innerHTML = list.length === 0
+        ? '<tr><td colspan="6" style="color:var(--muted)">Chưa có API Key nào</td></tr>'
+        : list.map(k => `
+          <tr>
+            <td><strong>${esc(k.name)}</strong></td>
+            <td class="mono">${esc(k.prefix)}...</td>
+            <td><span class="badge info">${esc(k.role)}</span></td>
+            <td>${fmtTime(k.created_at)}</td>
+            <td>${k.last_used_at ? fmtTime(k.last_used_at) : '-'}</td>
+            <td><button class="danger" onclick="revokeApiKey('${esc(k.id)}')">Thu hồi</button></td>
+          </tr>`).join('');
+    }
+
+    async function createApiKey() {
+      const name = $('ak-name').value.trim();
+      const role = $('ak-role').value;
+      const r = await fetch('/api/api-keys', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ name, role }) });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok) {
+        $('ak-name').value = '';
+        $('ak-secret-val').textContent = d.secret;
+        $('ak-secret-box').classList.remove('hidden');
+        toast('Đã tạo API Key');
+        loadApiKeys();
+      } else {
+        toast(d.error || 'Lỗi tạo API Key');
+      }
+    }
+
+    async function revokeApiKey(id) {
+      if (!window.confirm('Thu hồi API Key này?')) return;
+      await fetch('/api/api-keys/' + encodeURIComponent(id), { method: 'DELETE' });
+      loadApiKeys();
+    }
+
+    async function loadUsers() {
+      loadApiKeys();
+      const r = await fetch('/api/users');
+      if (r.status === 403) {
+        $('users-table').innerHTML = '<tr><td colspan="6" style="color:var(--amber)">Chỉ tài khoản <strong>admin</strong> mới xem/quản lý danh sách user.</td></tr>';
+        return;
+      }
+      if (!r.ok) return;
+      const list = await r.json();
+      $('users-table').innerHTML = list.length === 0
+        ? '<tr><td colspan="6" style="color:var(--muted)">Chưa có tài khoản nào. Hãy thêm tài khoản admin đầu tiên ở trên.</td></tr>'
+        : list.map(u => `
+          <tr>
+            <td class="mono"><strong>${esc(u.username)}</strong></td>
+            <td><div>${esc(u.full_name)}</div><div class="kpi-sub">${esc(u.email || '-')}</div></td>
+            <td>
+              <select onchange="updateUserRole('${esc(u.user_id)}', this.value)">
+                <option value="viewer" ${u.role==='viewer'?'selected':''}>viewer</option>
+                <option value="operator" ${u.role==='operator'?'selected':''}>operator</option>
+                <option value="admin" ${u.role==='admin'?'selected':''}>admin</option>
+              </select>
+            </td>
+            <td><span class="badge ${u.active?'ok':'err'}">${u.active?'Active':'Locked'}</span></td>
+            <td style="font-size:12px">${u.last_login_at ? fmtTime(u.last_login_at) : '-'}</td>
+            <td class="row" style="gap:6px">
+              <button onclick="toggleUserActive('${esc(u.user_id)}', ${u.active})">${u.active?'Khoá':'Mở khoá'}</button>
+              <button onclick="resetUserPassword('${esc(u.user_id)}', '${esc(u.username)}')">Đổi MK</button>
+              <button class="danger" onclick="deleteUser('${esc(u.user_id)}', '${esc(u.username)}')">Xoá</button>
+            </td>
+          </tr>`).join('');
+    }
+
+    async function createUser() {
+      const body = {
+        username: $('u-username').value.trim(),
+        email: $('u-email').value.trim() || null,
+        full_name: $('u-fullname').value.trim(),
+        role: $('u-role').value,
+        password: $('u-password').value,
+        active: true,
+      };
+      const r = await fetch('/api/users', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok) {
+        $('u-username').value = ''; $('u-email').value = ''; $('u-fullname').value = ''; $('u-password').value = '';
+        toast('Đã tạo tài khoản ' + d.username);
+        loadUsers();
+      } else {
+        toast(d.error || 'Lỗi tạo tài khoản');
+      }
+    }
+
+    async function updateUserRole(id, role) {
+      const r = await fetch('/api/users/' + encodeURIComponent(id), { method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ role }) });
+      const d = await r.json().catch(() => ({}));
+      toast(r.ok ? 'Đã cập nhật vai trò' : (d.error || 'Lỗi cập nhật'));
+      loadUsers();
+    }
+
+    async function toggleUserActive(id, curActive) {
+      const r = await fetch('/api/users/' + encodeURIComponent(id), { method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ active: !curActive }) });
+      const d = await r.json().catch(() => ({}));
+      toast(r.ok ? (curActive ? 'Đã khoá tài khoản' : 'Đã mở khoá tài khoản') : (d.error || 'Lỗi'));
+      loadUsers();
+    }
+
+    async function resetUserPassword(id, username) {
+      const pw = window.prompt(`Nhập mật khẩu mới (≥ 6 ký tự) cho "${username}":`);
+      if (!pw) return;
+      const r = await fetch('/api/users/' + encodeURIComponent(id), { method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ password: pw }) });
+      const d = await r.json().catch(() => ({}));
+      toast(r.ok ? 'Đã đặt lại mật khẩu cho ' + username : (d.error || 'Lỗi'));
+    }
+
+    async function deleteUser(id, username) {
+      if (!window.confirm(`Xoá vĩnh viễn tài khoản "${username}"?`)) return;
+      const r = await fetch('/api/users/' + encodeURIComponent(id), { method: 'DELETE' });
+      const d = await r.json().catch(() => ({}));
+      toast(r.ok ? 'Đã xoá tài khoản ' + username : (d.error || 'Lỗi'));
+      loadUsers();
+    }
+
+    async function loadApps() {
+      const list = await fetch('/api/applications').then(r => r.json());
+      $('apps-table').innerHTML = list.length === 0
+        ? '<tr><td colspan="7" style="color:var(--muted)">Chưa có ứng dụng nào.</td></tr>'
+        : list.map(a => `
+          <tr>
+            <td><strong>${esc(a.name)}</strong><div class="kpi-sub">${esc(a.description || '')}</div></td>
+            <td><span class="badge info">${esc(a.environment)}</span></td>
+            <td class="mono">${esc((a.domains || []).join(', '))}</td>
+            <td class="mono">${esc(a.backend_pool || '-')}</td>
+            <td><div>${esc(a.owner || '-')}</div><div class="kpi-sub">${esc((a.tags || []).join(', '))}</div></td>
+            <td><span class="badge ${a.enabled?'ok':'warn'}">${a.enabled?'ON':'OFF'}</span></td>
+            <td class="row" style="gap:4px">
+              <button onclick="cloneApp('${esc(a.id)}')">Clone</button>
+              <button class="danger" onclick="deleteApp('${esc(a.id)}')">Xoá</button>
+            </td>
+          </tr>`).join('');
+    }
+
+    async function createApp() {
+      const body = {
+        name: $('app-name').value.trim(),
+        environment: $('app-env').value,
+        domains: $('app-domains').value.split(',').map(s => s.trim()).filter(Boolean),
+        backend_pool: $('app-pool').value.trim(),
+        owner: $('app-owner').value.trim(),
+        tags: $('app-tags').value.split(',').map(s => s.trim()).filter(Boolean),
+        description: $('app-desc').value.trim(),
+        enabled: true,
+      };
+      const r = await fetch('/api/applications', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok) {
+        $('app-name').value = ''; $('app-domains').value = ''; $('app-desc').value = '';
+        toast('Đã tạo ứng dụng ' + d.name);
+        loadApps();
+      } else {
+        toast(d.error || 'Lỗi tạo ứng dụng');
+      }
+    }
+
+    async function cloneApp(id) {
+      const r = await fetch('/api/applications/' + encodeURIComponent(id) + '/clone', { method: 'POST' });
+      toast(r.ok ? 'Đã clone ứng dụng' : 'Lỗi clone');
+      loadApps();
+    }
+
+    async function deleteApp(id) {
+      if (!window.confirm('Xoá ứng dụng này?')) return;
+      await fetch('/api/applications/' + encodeURIComponent(id), { method: 'DELETE' });
+      loadApps();
+    }
+
+    async function exportAllApps() {
+      const list = await fetch('/api/applications').then(r => r.json());
+      await navigator.clipboard.writeText(JSON.stringify(list, null, 2));
+      toast(`Đã copy JSON của ${list.length} ứng dụng vào clipboard`);
+    }
+
+    async function importAppsPrompt() {
+      const raw = window.prompt('Dán mảng JSON applications cần import:');
+      if (!raw) return;
+      try {
+        const items = JSON.parse(raw);
+        const r = await fetch('/api/applications/import', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(items) });
+        const d = await r.json();
+        toast(r.ok ? `Đã import ${d.imported} ứng dụng` : (d.error || 'Lỗi import'));
+        loadApps();
+      } catch (e) {
+        toast('JSON không hợp lệ');
+      }
+    }
+
+    async function loadSettings() {
+      const s = await fetch('/api/settings').then(r => r.json());
+      $('set-dash-bind').value = s.dashboard_bind || '';
+      $('set-admin-user').value = s.admin_user || 'admin';
+      $('set-admin-pass').value = '';
+      $('set-auth-tok').value = '';
+      $('set-pw-badge').textContent = s.admin_password_set ? 'đã đặt' : 'chưa đặt';
+      $('set-pw-badge').className = 'badge ' + (s.admin_password_set ? 'ok' : 'warn');
+      $('set-tok-badge').textContent = s.auth_token_set ? 'đã đặt' : 'chưa đặt';
+      $('set-tok-badge').className = 'badge ' + (s.auth_token_set ? 'ok' : '');
+
+      $('set-max-body').value = s.max_body_bytes || 10485760;
+      $('set-req-timeout').value = s.request_timeout_secs || 30;
+      $('set-hdr-timeout').value = s.header_timeout_secs || 10;
+      $('set-cache-ttl').value = s.cache_ttl_secs || 60;
+      $('set-ban-path').value = s.ban_store_path || 'data/bans.json';
+      $('set-xff').checked = !!s.trust_x_forwarded_for;
+      $('set-hsts').checked = !!s.enable_hsts;
+      $('set-gzip').checked = !!s.enable_gzip;
+      $('set-cache').checked = !!s.cache_enabled;
+
+      $('set-self-signed').checked = !!s.auto_self_signed;
+      $('set-acme-dir').value = s.acme_cache_dir || 'data/acme';
+
+      $('set-oidc-en').checked = !!s.oidc_enabled;
+      $('set-oidc-issuer').value = s.oidc_issuer_url || '';
+      $('set-oidc-id').value = s.oidc_client_id || '';
+      $('set-oidc-secret').value = '';
+      $('set-oidc-badge').textContent = s.oidc_client_secret_set ? 'đã đặt' : 'chưa đặt';
+      $('set-oidc-redir').value = s.oidc_redirect_url || '';
+      $('set-oidc-domains').value = (s.oidc_allowed_domains || []).join(', ');
+      loadSyncStatus();
+    }
+
+    async function loadSyncStatus() {
+      try {
+        const d = await fetch('/api/sync/status').then(r => r.json());
+        const c = d.config || {};
+        const st = d.status || {};
+        $('sync-mode').value = c.mode || 'none';
+        $('sync-auto').checked = !!c.auto_sync;
+        $('sync-interval').value = c.interval_secs || 60;
+        $('sync-preserve-dash').checked = c.preserve_local_dashboard !== false;
+        $('sync-apps').checked = c.sync_applications !== false;
+        $('sync-peer-url').value = c.peer_url || '';
+        $('sync-peer-key').value = '';
+        $('sync-peer-key-badge').textContent = c.peer_api_key_set ? 'đã đặt' : 'chưa đặt';
+        $('sync-peer-key-badge').className = 'badge ' + (c.peer_api_key_set ? 'ok' : '');
+        $('sync-git-url').value = c.git_repo_url || '';
+        $('sync-git-branch').value = c.git_branch || 'main';
+        $('sync-git-path').value = c.git_config_path || 'config.toml';
+        $('sync-git-token').value = '';
+        $('sync-git-tok-badge').textContent = c.git_token_set ? 'đã đặt' : 'chưa đặt';
+        $('sync-git-tok-badge').className = 'badge ' + (c.git_token_set ? 'ok' : '');
+        $('sync-bin-url').value = c.binary_update_url || '';
+        $('sync-bin-sha').value = c.binary_update_sha256 || '';
+        $('sync-bin-dir').value = c.binary_source_dir || '';
+        $('sync-auto-restart').checked = !!c.auto_restart_on_update;
+
+        const badge = $('sync-status-badge');
+        if (st.running) {
+          badge.textContent = 'Đang chạy...';
+          badge.className = 'badge info';
+        } else if (st.last_sync_ok === true) {
+          badge.textContent = `OK (${st.last_sync_source}) · ${st.total_syncs} lần`;
+          badge.className = 'badge ok';
+        } else if (st.last_sync_ok === false) {
+          badge.textContent = `Lỗi (${st.last_sync_source})`;
+          badge.className = 'badge err';
+        } else {
+          badge.textContent = 'Chưa đồng bộ';
+          badge.className = 'badge';
+        }
+        let msg = st.last_sync_message || '';
+        if (st.last_sync_at) msg += ` · Lúc: ${new Date(st.last_sync_at).toLocaleString()}`;
+        if (st.last_config_sha256) msg += ` · SHA256: ${st.last_config_sha256.slice(0, 12)}...`;
+        if (st.last_binary_message) msg += ` | Binary: ${st.last_binary_message}`;
+        $('sync-status-msg').textContent = msg;
+      } catch (_) {}
+    }
+
+    async function saveSyncConfig() {
+      const body = {
+        mode: $('sync-mode').value,
+        auto_sync: $('sync-auto').checked,
+        interval_secs: Number($('sync-interval').value) || 60,
+        preserve_local_dashboard: $('sync-preserve-dash').checked,
+        sync_applications: $('sync-apps').checked,
+        peer_url: $('sync-peer-url').value.trim(),
+        peer_api_key: $('sync-peer-key').value.trim(),
+        git_repo_url: $('sync-git-url').value.trim(),
+        git_branch: $('sync-git-branch').value.trim() || 'main',
+        git_config_path: $('sync-git-path').value.trim() || 'config.toml',
+        git_token: $('sync-git-token').value.trim(),
+        binary_update_url: $('sync-bin-url').value.trim(),
+        binary_update_sha256: $('sync-bin-sha').value.trim(),
+        binary_source_dir: $('sync-bin-dir').value.trim(),
+        auto_restart_on_update: $('sync-auto-restart').checked,
+      };
+      const r = await fetch('/api/sync/config', { method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok) {
+        toast('Đã lưu cấu hình Live Update & Sync');
+        loadSyncStatus();
+      } else {
+        toast(d.error || 'Lỗi lưu cấu hình Sync');
+      }
+    }
+
+    async function runSyncPull(source) {
+      await saveSyncConfig();
+      toast(`Đang đồng bộ cấu hình từ ${source}...`);
+      const r = await fetch('/api/sync/pull', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ source }),
+      });
+      const d = await r.json().catch(() => ({}));
+      toast(r.ok ? (d.message || 'Đồng bộ thành công!') : (d.error || 'Đồng bộ thất bại'));
+      loadSyncStatus();
+    }
+
+    async function runBinaryUpdate(mode) {
+      if (!window.confirm(mode === 'url'
+        ? 'Tải binary mới từ URL và thay thế file thực thi hiện tại?'
+        : 'Chạy git pull & cargo build --release rồi thay thế binary hiện tại?')) return;
+      await saveSyncConfig();
+      toast('Đang cập nhật binary...');
+      const r = await fetch('/api/sync/binary-update', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({
+          mode,
+          url: $('sync-bin-url').value.trim() || null,
+          sha256: $('sync-bin-sha').value.trim() || null,
+          source_dir: $('sync-bin-dir').value.trim() || null,
+          branch: $('sync-git-branch').value.trim() || 'main',
+          auto_restart: $('sync-auto-restart').checked,
+        }),
+      });
+      const d = await r.json().catch(() => ({}));
+      toast(r.ok ? (d.message || 'Đã cập nhật binary!') : (d.error || 'Cập nhật binary thất bại'));
+      loadSyncStatus();
+    }
+
+    async function saveSettings() {
+      const body = {
+        dashboard_bind: $('set-dash-bind').value.trim(),
+        admin_user: $('set-admin-user').value.trim(),
+        admin_password: $('set-admin-pass').value || null,
+        auth_token: $('set-auth-tok').value || null,
+        max_body_bytes: Number($('set-max-body').value) || 10485760,
+        request_timeout_secs: Number($('set-req-timeout').value) || 30,
+        header_timeout_secs: Number($('set-hdr-timeout').value) || 10,
+        cache_ttl_secs: Number($('set-cache-ttl').value) || 60,
+        ban_store_path: $('set-ban-path').value.trim(),
+        trust_x_forwarded_for: $('set-xff').checked,
+        enable_hsts: $('set-hsts').checked,
+        enable_gzip: $('set-gzip').checked,
+        cache_enabled: $('set-cache').checked,
+        auto_self_signed: $('set-self-signed').checked,
+        acme_cache_dir: $('set-acme-dir').value.trim(),
+        oidc_enabled: $('set-oidc-en').checked,
+        oidc_issuer_url: $('set-oidc-issuer').value.trim(),
+        oidc_client_id: $('set-oidc-id').value.trim(),
+        oidc_client_secret: $('set-oidc-secret').value || null,
+        oidc_redirect_url: $('set-oidc-redir').value.trim(),
+        oidc_allowed_domains: $('set-oidc-domains').value.split(',').map(s => s.trim()).filter(Boolean),
+      };
+      const r = await fetch('/api/settings', { method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok) {
+        toast(d.restart_required ? 'Đã lưu config.toml! Hãy khởi động lại để đổi Dashboard Bind.' : 'Đã lưu cấu hình hệ thống vào config.toml!');
+        loadSettings();
+      } else {
+        toast(d.error || 'Lỗi lưu cấu hình');
+      }
+    }
+
+    async function loadRawConfig() {
+      const r = await fetch('/api/config/raw');
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) { toast(d.error || 'Lỗi tải config.toml'); return; }
+      $('raw-cfg-editor').value = d.content || '';
+      toast('Đã nạp ' + (d.path || 'config.toml') + ' vào trình chỉnh sửa');
+    }
+
+    function loadRawCfgFile(input) {
+      const file = input.files && input.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = e => {
+        $('raw-cfg-editor').value = e.target.result || '';
+        toast('Đã đọc file ' + file.name + ' (chưa lưu)');
+      };
+      reader.readAsText(file);
+    }
+
+    async function saveRawConfig() {
+      const content = $('raw-cfg-editor').value;
+      if (!content.trim()) { toast('Nội dung config.toml đang trống'); return; }
+      const r = await fetch('/api/config/raw', {
+        method: 'PUT', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ content }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok) {
+        toast('Đã validate, backup & lưu config.toml! Restart nếu đổi cổng/IP bind.');
+        loadSettings();
+        loadOverview();
+      } else {
+        toast(d.error || 'Lỗi lưu config.toml');
+      }
+    }
+
+    async function reloadConfig() {
+      const r = await fetch('/api/config/reload', { method: 'POST' });
+      toast(r.ok ? 'Đã reload cấu hình thành công!' : 'Lỗi reload cấu hình');
+      loadOverview();
+    }
+
+    loadOverview();
+    setInterval(() => {
+      loadOverview();
+      if (!$('tab-backends').classList.contains('hidden')) loadBackends();
+      if (!$('tab-bans').classList.contains('hidden')) loadIpStats();
+      if (!$('tab-tls').classList.contains('hidden')) loadAcmeStatuses();
+      if (!$('tab-events').classList.contains('hidden')) loadEvents();
+      if (!$('tab-logs').classList.contains('hidden')) loadLogs();
+    }, 2000);
+  </script>
+</body>
+</html>

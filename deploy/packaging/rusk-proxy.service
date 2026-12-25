@@ -1,0 +1,24 @@
+[Unit]
+Description=Rusk Proxy - HAProxy-like Reverse Proxy in Rust
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=rusk-proxy
+Group=rusk-proxy
+WorkingDirectory=/var/lib/rusk-proxy
+ExecStart=/usr/bin/rusk-proxy --config /etc/rusk-proxy/config.toml
+Restart=on-failure
+RestartSec=3
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/rusk-proxy /etc/rusk-proxy
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target
