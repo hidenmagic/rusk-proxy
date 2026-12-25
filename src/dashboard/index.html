@@ -854,6 +854,15 @@
           <div id="fw-changelog" class="kpi-sub">Nhấn <strong>Check for updates</strong> để kiểm tra phiên bản mới.</div>
           <button onclick="saveFirmwareConfig()">Lưu cấu hình Firmware</button>
         </div>
+        <div id="fw-progress-wrap" style="margin-bottom:8px">
+          <div class="row" style="justify-content:space-between;font-size:12px;margin-bottom:4px">
+            <span id="fw-progress-label" style="color:var(--muted)">Sẵn sàng</span>
+            <span id="fw-progress-pct" class="mono" style="color:var(--text);font-weight:600">0%</span>
+          </div>
+          <div class="bar-track" style="height:10px">
+            <div id="fw-progress-bar" class="bar-fill" style="width:0%;background:var(--accent);transition:width .35s ease"></div>
+          </div>
+        </div>
         <pre id="fw-log" style="margin:0;padding:10px 12px;border-radius:8px;background:var(--bg);border:1px solid var(--border);font-size:11px;max-height:180px;overflow:auto;color:#cbd5e1;white-space:pre-wrap">Chưa có log cập nhật Firmware. (Trên Linux chạy 1 lần: sudo ./deploy/updater/install-updater.sh)</pre>
       </div>
 
@@ -2490,10 +2499,45 @@
       }
     }
 
+    function updateFirmwareProgressBar(logText, pending) {
+      const bar = $('fw-progress-bar');
+      const pctEl = $('fw-progress-pct');
+      const lbl = $('fw-progress-label');
+      if (!bar || !pctEl || !lbl) return;
+      const t = logText || '';
+      let pct = 0;
+      let label = 'Sẵn sàng';
+      let color = 'var(--accent)';
+      if (t.includes('[SUCCESS]')) {
+        pct = 100; label = 'Hoàn tất cập nhật!'; color = 'var(--green)';
+      } else if (t.includes('[ERROR]') || t.includes('[ABORT]') || t.includes('[CRITICAL]') || t.includes('[ROLLBACK]')) {
+        pct = t.includes('[5/5]') ? 90 : t.includes('[4/5]') ? 75 : t.includes('[3/5]') ? 60 : t.includes('[2/5]') ? 45 : t.includes('[1/5]') ? 20 : 10;
+        label = t.includes('[ROLLBACK]') ? 'Lỗi — đã tự rollback về bản cũ' : 'Cập nhật thất bại';
+        color = 'var(--red)';
+      } else if (t.includes('[5/5]')) {
+        pct = 90; label = 'Khởi động lại & kiểm tra sức khoẻ...';
+      } else if (t.includes('[4/5]')) {
+        pct = 75; label = 'Đang cài đặt phiên bản mới...';
+      } else if (t.includes('[3/5]')) {
+        pct = 60; label = 'Đang sao lưu binary & config.toml...';
+      } else if (t.includes('[2/5]')) {
+        pct = 45; label = 'Đang kiểm tra SHA-256 checksum...';
+      } else if (t.includes('[1/5]')) {
+        pct = 20; label = 'Đang tải gói cập nhật...';
+      } else if (t.includes('Bắt đầu cập nhật') || pending) {
+        pct = 5; label = 'Đang khởi tạo trình cập nhật...';
+      }
+      bar.style.width = pct + '%';
+      bar.style.background = color;
+      pctEl.textContent = pct + '%';
+      lbl.textContent = label;
+    }
+
     async function loadFirmwareLog() {
       try {
         const d = await fetch('/api/firmware/log').then(r => r.json());
         if (d.log) $('fw-log').textContent = d.log;
+        updateFirmwareProgressBar(d.log, d.pending);
         if (!d.pending && fwLogTimer) {
           clearInterval(fwLogTimer);
           fwLogTimer = null;
