@@ -2,6 +2,7 @@
 name = "rusk-proxy"
 version = "0.1.0"
 edition = "2021"
+license = "MIT"
 description = "High-performance HAProxy-like reverse proxy in Rust with HTTP/1.1, HTTP/2, HTTP/3, TLS/ACME, Healthcheck, WAF, Rate Limit, IP Ban, and Web Dashboard"
 
 [features]
