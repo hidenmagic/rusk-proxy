@@ -7,6 +7,7 @@ mod balancer;
 mod cache;
 mod config;
 mod dashboard;
+mod egress;
 mod firmware;
 mod importer;
 #[cfg(feature = "k8s")]
@@ -111,6 +112,7 @@ async fn main() -> Result<()> {
     let approvals = Arc::new(approvals::ApprovalStore::new(PathBuf::from("data/approvals.json")));
     let firmware_mgr = Arc::new(firmware::FirmwareManager::new());
     let listener_mgr = Arc::new(proxy::ListenerManager::new());
+    let egress_mgr = Arc::new(egress::EgressManager::new(&cfg.egress));
 
     let state = AppState {
         config_path: cli.config,
@@ -129,6 +131,7 @@ async fn main() -> Result<()> {
         approvals: Arc::clone(&approvals),
         firmware: Arc::clone(&firmware_mgr),
         listeners: Arc::clone(&listener_mgr),
+        egress: Arc::clone(&egress_mgr),
     };
 
     // Background metrics sampler (1s tick)
@@ -166,6 +169,11 @@ async fn main() -> Result<()> {
 
     // Dashboard & Admin API
     dashboard::spawn_dashboard(state.clone())?;
+
+    // Standalone Internet Control / Egress Gateway (Forward Proxy + DNS Filter)
+    if let Err(e) = egress_mgr.apply_config(&cfg.egress).await {
+        tracing::error!(error = %e, "Failed to start Egress Internet Control module");
+    }
 
     // Reverse proxy listeners (HTTP, HTTPS/H2, HTTP/3 QUIC)
     proxy::spawn_listeners(state).await?;

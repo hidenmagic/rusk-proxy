@@ -85,6 +85,8 @@ pub struct Config {
     pub k8s: K8sConfig,
     #[serde(default)]
     pub firmware: FirmwareConfig,
+    #[serde(default)]
+    pub egress: crate::egress::EgressConfig,
 }
 
 impl Config {
