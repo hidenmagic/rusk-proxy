@@ -540,13 +540,17 @@ pub async fn handle_proxy_request(
         );
     }
 
-    // 5. WAF inspection
+    // 5. WAF inspection (skip allowlisted IPs so Allowlist truly means "never blocked")
     let preview_len = body_bytes.len().min(8192);
     let body_preview = String::from_utf8_lossy(&body_bytes[..preview_len]);
-    match state
-        .security
-        .inspect_waf(method.as_str(), &path_and_query, &headers, &body_preview)
-    {
+    let waf_verdict = if state.security.is_allowlisted(client_ip) {
+        SecurityVerdict::Allow
+    } else {
+        state
+            .security
+            .inspect_waf(method.as_str(), &path_and_query, &headers, &body_preview)
+    };
+    match waf_verdict {
         SecurityVerdict::Block {
             status,
             category,
