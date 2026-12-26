@@ -6,6 +6,24 @@
   <title>Rusk Proxy — Monitoring Dashboard</title>
   <style>
     :root {
+      --bg: #f4f6fb;
+      --panel: #ffffff;
+      --panel-2: #eef2f8;
+      --border: #d8e0ec;
+      --text: #0f172a;
+      --muted: #64748b;
+      --accent: #0284c7;
+      --accent-fg: #ffffff;
+      --green: #16a34a;
+      --amber: #d97706;
+      --red: #dc2626;
+      --purple: #7c3aed;
+      --overlay-bg: rgba(244,246,251,.96);
+      --savebar-bg: rgba(255,255,255,.94);
+      --grid-line: #e2e8f0;
+      --log-fg: #1e293b;
+    }
+    [data-theme="dark"] {
       --bg: #0b0f19;
       --panel: #111827;
       --panel-2: #172033;
@@ -13,10 +31,15 @@
       --text: #e5e7eb;
       --muted: #94a3b8;
       --accent: #38bdf8;
+      --accent-fg: #0b0f19;
       --green: #22c55e;
       --amber: #f59e0b;
       --red: #ef4444;
       --purple: #a78bfa;
+      --overlay-bg: rgba(11,15,25,.96);
+      --savebar-bg: rgba(17,24,39,.95);
+      --grid-line: #1e293b;
+      --log-fg: #cbd5e1;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -64,7 +87,7 @@
       font-weight: 500;
     }
     button:hover { border-color: var(--accent); }
-    button.primary { background: var(--accent); color: #0b0f19; border-color: var(--accent); font-weight: 600; }
+    button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); font-weight: 600; }
     button.danger { background: rgba(239,68,68,.15); color: var(--red); border-color: rgba(239,68,68,.4); }
     nav.tabs {
       display: flex;
@@ -152,7 +175,7 @@
     .save-bar {
       position: sticky; bottom: 16px; margin-top: 16px;
       display: flex; justify-content: space-between; align-items: center; gap: 12px;
-      background: rgba(17,24,39,.95); backdrop-filter: blur(8px);
+      background: var(--savebar-bg); backdrop-filter: blur(8px);
       border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px;
       box-shadow: 0 8px 30px rgba(0,0,0,.45);
     }
@@ -162,6 +185,16 @@
       background: var(--panel-2); border: 1px solid var(--accent); font-size: 13px; display: none; z-index: 99;
     }
   </style>
+  <script>
+    (function () {
+      try {
+        var t = localStorage.getItem('rusk_theme') || 'light';
+        document.documentElement.setAttribute('data-theme', t);
+      } catch (_) {
+        document.documentElement.setAttribute('data-theme', 'light');
+      }
+    })();
+  </script>
 </head>
 <body>
   <header>
@@ -176,13 +209,14 @@
       <span class="badge ok" id="rl-badge">Rate Limit: ON</span>
       <a href="/metrics" target="_blank" style="text-decoration:none"><button type="button">/metrics</button></a>
       <a href="/docs" target="_blank" style="text-decoration:none"><button type="button">API Docs</button></a>
+      <button id="theme-toggle-btn" type="button" onclick="toggleTheme()" title="Chuyển giao diện Sáng / Tối">🌙 Dark</button>
       <button onclick="reloadConfig()">↻ Reload</button>
       <button id="logout-btn" class="hidden" onclick="doLogout()">Đăng xuất</button>
     </div>
   </header>
 
   <!-- INITIAL ADMIN SETUP OVERLAY -->
-  <div id="setup-overlay" class="hidden" style="position:fixed;inset:0;background:rgba(11,15,25,.97);z-index:210;display:flex;align-items:center;justify-content:center">
+  <div id="setup-overlay" class="hidden" style="position:fixed;inset:0;background:var(--overlay-bg);z-index:210;display:flex;align-items:center;justify-content:center">
     <div class="card" style="width:380px;max-width:92vw">
       <h3 style="font-size:16px;color:var(--text);margin-bottom:6px">Thiết lập tài khoản Admin lần đầu</h3>
       <p class="kpi-sub" style="margin-bottom:14px">Hệ thống chưa có tài khoản quản trị. Hãy tạo Admin để bảo mật Dashboard trước khi sử dụng.</p>
@@ -199,7 +233,7 @@
   </div>
 
   <!-- LOGIN OVERLAY -->
-  <div id="login-overlay" class="hidden" style="position:fixed;inset:0;background:rgba(11,15,25,.95);z-index:200;display:flex;align-items:center;justify-content:center">
+  <div id="login-overlay" class="hidden" style="position:fixed;inset:0;background:var(--overlay-bg);z-index:200;display:flex;align-items:center;justify-content:center">
     <div class="card" style="width:360px;max-width:92vw">
       <h3 style="font-size:16px;color:var(--text);margin-bottom:6px">Đăng nhập Rusk Proxy</h3>
       <p class="kpi-sub" style="margin-bottom:14px">Nhập tài khoản admin hoặc Bearer token.</p>
@@ -867,7 +901,7 @@
             <div id="fw-progress-bar" class="bar-fill" style="width:0%;background:var(--accent);transition:width .35s ease"></div>
           </div>
         </div>
-        <pre id="fw-log" style="margin:0;padding:10px 12px;border-radius:8px;background:var(--bg);border:1px solid var(--border);font-size:11px;max-height:180px;overflow:auto;color:#cbd5e1;white-space:pre-wrap">Chưa có log cập nhật Firmware. (Trên Linux chạy 1 lần: sudo ./deploy/updater/install-updater.sh)</pre>
+        <pre id="fw-log" style="margin:0;padding:10px 12px;border-radius:8px;background:var(--bg);border:1px solid var(--border);font-size:11px;max-height:180px;overflow:auto;color:var(--log-fg);white-space:pre-wrap">Chưa có log cập nhật Firmware. (Trên Linux chạy 1 lần: sudo ./deploy/updater/install-updater.sh)</pre>
       </div>
 
       <div class="card" style="margin-bottom:16px">
@@ -1002,6 +1036,20 @@
 
   <script>
     const $ = id => document.getElementById(id);
+    function applyThemeBtn() {
+      const btn = $('theme-toggle-btn');
+      if (!btn) return;
+      const cur = document.documentElement.getAttribute('data-theme') || 'light';
+      btn.textContent = cur === 'dark' ? '☀️ Light' : '🌙 Dark';
+    }
+    function toggleTheme() {
+      const cur = document.documentElement.getAttribute('data-theme') || 'light';
+      const next = cur === 'dark' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', next);
+      try { localStorage.setItem('rusk_theme', next); } catch (_) {}
+      applyThemeBtn();
+    }
+    applyThemeBtn();
     const fmtTime = iso => iso ? new Date(iso).toLocaleTimeString('vi-VN') : '-';
     const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     function toast(msg) {
@@ -1054,7 +1102,7 @@
       }).join(' ');
       svg.innerHTML = `
         <line x1="${pad}" y1="${h-pad}" x2="${w-pad}" y2="${h-pad}" stroke="#243047" />
-        <line x1="${pad}" y1="${pad}" x2="${w-pad}" y2="${pad}" stroke="#1e293b" stroke-dasharray="3,3" />
+        <line x1="${pad}" y1="${pad}" x2="${w-pad}" y2="${pad}" stroke="var(--grid-line)" stroke-dasharray="3,3" />
         <polyline fill="none" stroke="#38bdf8" stroke-width="2" points="${line('rps')}" />
         <polyline fill="none" stroke="#ef4444" stroke-width="2" points="${line('blocked_per_sec')}" />
         <text x="${pad}" y="14" fill="#64748b" font-size="10">max ${maxVal}/s</text>
