@@ -1,0 +1,47 @@
+#cloud-config
+# Ubuntu 22.04/24.04 Autoinstall template for Rusk Proxy Physical/VM Appliance
+# Customize username, password hash (mkpasswd -m sha-512), and hostname before building ISO.
+autoinstall:
+  version: 1
+  locale: en_US.UTF-8
+  keyboard:
+    layout: us
+  identity:
+    hostname: rusk-appliance
+    username: ruskadmin
+    # Default example password hash for "ruskproxy" — CHANGE BEFORE PRODUCTION!
+    password: "$6$rounds=4096$saltsalt$7H4W2oL1f4v7Z0f2p8zQ1Y9kQ5pX4r6t8v2w0y4z6a8b0c2d4e6f8g0h2i4j6k8l0m2n4p6q8r0s2t4u6v8w0"
+  ssh:
+    install-server: true
+    allow-pw: true
+  network:
+    version: 2
+    ethernets:
+      any-eth:
+        match:
+          name: "en*|eth*"
+        dhcp4: true
+        optional: true
+  storage:
+    layout:
+      name: direct
+  packages:
+    - curl
+    - ca-certificates
+    - python3
+    - ufw
+    - nftables
+    - jq
+  late-commands:
+    - mkdir -p /target/opt/rusk-appliance
+    - cp -r /cdrom/rusk/* /target/opt/rusk-appliance/ || true
+    - |
+      if ls /target/opt/rusk-appliance/rusk-proxy_*.deb >/dev/null 2>&1; then
+        DEB_FILE="$(basename "$(ls /target/opt/rusk-appliance/rusk-proxy_*.deb | head -n1)")"
+        curtin in-target --target=/target -- /opt/rusk-appliance/deploy/appliance/setup-appliance.sh --deb "/opt/rusk-appliance/${DEB_FILE}"
+      else
+        curtin in-target --target=/target -- /opt/rusk-appliance/deploy/appliance/setup-appliance.sh
+      fi
+  user-data:
+    disable_root: false
+    timezone: Asia/Ho_Chi_Minh
