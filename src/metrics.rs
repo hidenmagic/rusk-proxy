@@ -303,6 +303,24 @@ impl Metrics {
         }
     }
 
+    pub fn clear_events(&self) -> usize {
+        if let Ok(mut guard) = self.events.write() {
+            let n = guard.len();
+            guard.clear();
+            return n;
+        }
+        0
+    }
+
+    pub fn clear_logs(&self) -> usize {
+        if let Ok(mut guard) = self.logs.write() {
+            let n = guard.len();
+            guard.clear();
+            return n;
+        }
+        0
+    }
+
     pub fn sample_tick(&self) {
         let total = self.total_requests.load(Ordering::Relaxed);
         let prev_total = self.last_requests.swap(total, Ordering::Relaxed);

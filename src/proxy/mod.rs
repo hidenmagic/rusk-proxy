@@ -56,66 +56,189 @@ fn build_upstream_client() -> HttpClient {
         .build(https)
 }
 
-pub fn spawn_listeners(state: AppState) -> Result<()> {
-    let client = Arc::new(build_upstream_client());
-    let listeners = state.current_config().listeners;
+type ListenerSig = (String, String, String, bool, bool);
 
-    for listener in listeners {
-        let addr: SocketAddr = listener
-            .bind
-            .parse()
-            .with_context(|| format!("Invalid bind addr: {}", listener.bind))?;
+struct ActiveListener {
+    sig: ListenerSig,
+    handles: Vec<tokio::task::AbortHandle>,
+}
 
-        if listener.protocol == "udp" || listener.mode.eq_ignore_ascii_case("udp") {
-            let udp_state = state.clone();
-            let udp_cfg = listener.clone();
-            let udp_name = listener.name.clone();
+/// Manages live reverse-proxy listener tasks so [[listeners]] can be hot-reloaded without restart.
+pub struct ListenerManager {
+    client: Arc<HttpClient>,
+    active: std::sync::Mutex<std::collections::HashMap<String, ActiveListener>>,
+}
+
+impl Default for ListenerManager {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ListenerManager {
+    pub fn new() -> Self {
+        Self {
+            client: Arc::new(build_upstream_client()),
+            active: std::sync::Mutex::new(std::collections::HashMap::new()),
+        }
+    }
+
+    fn listener_sig(l: &ListenerConfig) -> ListenerSig {
+        (
+            l.bind.clone(),
+            l.protocol.to_lowercase(),
+            l.mode.to_lowercase(),
+            l.enable_http2,
+            l.enable_http3,
+        )
+    }
+
+    /// Reconciles running listener tasks with `state.current_config().listeners`.
+    /// Returns `(started_count, stopped_count)`.
+    pub async fn reload_listeners(&self, state: &AppState) -> Result<(usize, usize)> {
+        let desired = state.current_config().listeners;
+        // Validate all bind addresses up front before aborting anything
+        for l in &desired {
+            l.bind
+                .parse::<SocketAddr>()
+                .with_context(|| format!("Invalid bind addr for listener '{}': {}", l.name, l.bind))?;
+        }
+
+        let desired_map: std::collections::HashMap<String, ListenerConfig> = desired
+            .into_iter()
+            .map(|l| (l.name.clone(), l))
+            .collect();
+
+        let mut to_stop = Vec::new();
+        let mut to_start = Vec::new();
+
+        {
+            let mut active = self.active.lock().expect("listener manager poisoned");
+            // Remove listeners that no longer exist or whose socket signature changed
+            let keys: Vec<String> = active.keys().cloned().collect();
+            for key in keys {
+                match desired_map.get(&key) {
+                    Some(l) if active[&key].sig == Self::listener_sig(l) => {}
+                    _ => {
+                        if let Some(removed) = active.remove(&key) {
+                            to_stop.push((key, removed));
+                        }
+                    }
+                }
+            }
+            for (name, l) in &desired_map {
+                if !active.contains_key(name) {
+                    to_start.push(l.clone());
+                }
+            }
+        }
+
+        let stopped = to_stop.len();
+        for (name, removed) in to_stop {
+            for h in removed.handles {
+                h.abort();
+            }
+            info!(listener = %name, bind = %removed.sig.0, "Stopped listener for hot-reload");
+        }
+
+        // Brief pause so aborted sockets release ports cleanly before rebinding
+        if stopped > 0 && !to_start.is_empty() {
+            tokio::time::sleep(Duration::from_millis(80)).await;
+        }
+
+        let started = to_start.len();
+        for listener in to_start {
+            let sig = Self::listener_sig(&listener);
+            let name = listener.name.clone();
+            let handles = spawn_single_listener(listener, state.clone(), Arc::clone(&self.client))?;
+            let mut active = self.active.lock().expect("listener manager poisoned");
+            active.insert(name, ActiveListener { sig, handles });
+        }
+
+        Ok((started, stopped))
+    }
+}
+
+fn spawn_single_listener(
+    listener: ListenerConfig,
+    state: AppState,
+    client: Arc<HttpClient>,
+) -> Result<Vec<tokio::task::AbortHandle>> {
+    let addr: SocketAddr = listener
+        .bind
+        .parse()
+        .with_context(|| format!("Invalid bind addr: {}", listener.bind))?;
+    let mut handles = Vec::new();
+
+    if listener.protocol == "udp" || listener.mode.eq_ignore_ascii_case("udp") {
+        let udp_state = state.clone();
+        let udp_cfg = listener.clone();
+        let udp_name = listener.name.clone();
+        handles.push(
             tokio::spawn(async move {
                 if let Err(e) = run_udp_listener(addr, udp_cfg, udp_state).await {
                     error!(listener = %udp_name, error = %e, "UDP proxy listener crashed");
                 }
-            });
-        } else if listener.protocol == "tcp" || listener.mode.eq_ignore_ascii_case("tcp") {
-            let tcp_state = state.clone();
-            let tcp_cfg = listener.clone();
-            let tcp_name = listener.name.clone();
+            })
+            .abort_handle(),
+        );
+    } else if listener.protocol == "tcp" || listener.mode.eq_ignore_ascii_case("tcp") {
+        let tcp_state = state.clone();
+        let tcp_cfg = listener.clone();
+        let tcp_name = listener.name.clone();
+        handles.push(
             tokio::spawn(async move {
                 if let Err(e) = run_tcp_listener(addr, tcp_cfg, tcp_state).await {
                     error!(listener = %tcp_name, error = %e, "TCP proxy listener crashed");
                 }
-            });
-        } else if listener.protocol == "https" {
-            let h2_state = state.clone();
-            let h2_client = Arc::clone(&client);
-            let h2_cfg = listener.clone();
-            let h2_name = listener.name.clone();
+            })
+            .abort_handle(),
+        );
+    } else if listener.protocol == "https" {
+        let h2_state = state.clone();
+        let h2_client = Arc::clone(&client);
+        let h2_cfg = listener.clone();
+        let h2_name = listener.name.clone();
+        handles.push(
             tokio::spawn(async move {
                 if let Err(e) = run_https_listener(addr, h2_cfg, h2_state, h2_client).await {
                     error!(listener = %h2_name, error = %e, "HTTPS listener crashed");
                 }
-            });
+            })
+            .abort_handle(),
+        );
 
-            if listener.enable_http3 {
-                let h3_state = state.clone();
-                let h3_client = Arc::clone(&client);
-                let h3_cfg = listener.clone();
+        if listener.enable_http3 {
+            let h3_state = state.clone();
+            let h3_client = Arc::clone(&client);
+            let h3_cfg = listener.clone();
+            handles.push(
                 tokio::spawn(async move {
                     if let Err(e) = run_http3_listener(addr, h3_cfg, h3_state, h3_client).await {
                         error!(error = %e, "HTTP/3 (QUIC) listener failed");
                     }
-                });
-            }
-        } else {
-            let http_state = state.clone();
-            let http_client = Arc::clone(&client);
-            let http_cfg = listener.clone();
+                })
+                .abort_handle(),
+            );
+        }
+    } else {
+        let http_state = state.clone();
+        let http_client = Arc::clone(&client);
+        let http_cfg = listener.clone();
+        handles.push(
             tokio::spawn(async move {
                 if let Err(e) = run_http_listener(addr, http_cfg, http_state, http_client).await {
                     error!(error = %e, "HTTP listener crashed");
                 }
-            });
-        }
+            })
+            .abort_handle(),
+        );
     }
+    Ok(handles)
+}
+
+pub async fn spawn_listeners(state: AppState) -> Result<()> {
+    state.listeners.reload_listeners(&state).await?;
     Ok(())
 }
 

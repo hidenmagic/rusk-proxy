@@ -110,6 +110,7 @@ async fn main() -> Result<()> {
     let nodes = Arc::new(nodes::NodeRegistry::new(PathBuf::from("data/nodes.json")));
     let approvals = Arc::new(approvals::ApprovalStore::new(PathBuf::from("data/approvals.json")));
     let firmware_mgr = Arc::new(firmware::FirmwareManager::new());
+    let listener_mgr = Arc::new(proxy::ListenerManager::new());
 
     let state = AppState {
         config_path: cli.config,
@@ -127,6 +128,7 @@ async fn main() -> Result<()> {
         nodes: Arc::clone(&nodes),
         approvals: Arc::clone(&approvals),
         firmware: Arc::clone(&firmware_mgr),
+        listeners: Arc::clone(&listener_mgr),
     };
 
     // Background metrics sampler (1s tick)
@@ -166,7 +168,7 @@ async fn main() -> Result<()> {
     dashboard::spawn_dashboard(state.clone())?;
 
     // Reverse proxy listeners (HTTP, HTTPS/H2, HTTP/3 QUIC)
-    proxy::spawn_listeners(state)?;
+    proxy::spawn_listeners(state).await?;
 
     info!("Rusk Proxy is running. Press Ctrl+C to stop.");
     tokio::signal::ctrl_c().await?;

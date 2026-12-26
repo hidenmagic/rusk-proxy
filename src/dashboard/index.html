@@ -718,7 +718,10 @@
     <!-- EVENTS -->
     <section id="tab-events" class="hidden">
       <div class="card">
-        <h3>Security Events (WAF / Rate Limit / IP Ban)</h3>
+        <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px">
+          <h3 style="margin:0">Security Events (WAF / Rate Limit / IP Ban)</h3>
+          <button class="danger" onclick="clearEvents()">🗑 Xoá log chặn</button>
+        </div>
         <table>
           <thead><tr><th>Thời gian</th><th>IP</th><th>Loại</th><th>Hành động</th><th>Rule / Lý do</th><th>Request</th><th></th></tr></thead>
           <tbody id="events-table"></tbody>
@@ -906,6 +909,7 @@
               <option value="5xx">5xx</option>
             </select>
             <a href="/api/logs/export" style="text-decoration:none"><button type="button">↓ Export CSV</button></a>
+            <button class="danger" onclick="clearLogs()">🗑 Xoá log truy cập</button>
           </div>
         </div>
         <table>
@@ -2121,6 +2125,22 @@
               ${e.category === 'waf' ? `<button onclick="allowWafRuleOnPath('${esc(e.rule)}','${esc(e.path)}')">Allow rule</button>` : ''}
             </td>
           </tr>`).join('');
+    }
+
+    async function clearEvents() {
+      if (!window.confirm('Xoá toàn bộ Security Events (log chặn WAF / Rate Limit / IP Ban)?')) return;
+      const r = await fetch('/api/events', { method: 'DELETE' });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok) { toast(`Đã xoá ${d.cleared || 0} log chặn`); loadEvents(); }
+      else toast(d.error || 'Không xoá được log chặn');
+    }
+
+    async function clearLogs() {
+      if (!window.confirm('Xoá toàn bộ Access Logs (log truy cập)?')) return;
+      const r = await fetch('/api/logs', { method: 'DELETE' });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok) { toast(`Đã xoá ${d.cleared || 0} log truy cập`); loadLogs(); }
+      else toast(d.error || 'Không xoá được log truy cập');
     }
 
     async function loadLogs() {

@@ -269,8 +269,8 @@ pub fn spawn_dashboard(state: AppState) -> Result<()> {
         .route("/api/overview", get(api_overview))
         .route("/api/metrics/history", get(api_history))
         .route("/api/backends", get(api_backends))
-        .route("/api/events", get(api_events))
-        .route("/api/logs", get(api_logs))
+        .route("/api/events", get(api_events).delete(api_clear_events))
+        .route("/api/logs", get(api_logs).delete(api_clear_logs))
         .route("/api/logs/export", get(api_export_logs))
         .route("/api/api-keys", get(api_list_api_keys).post(api_create_api_key))
         .route("/api/api-keys/{id}", delete(api_revoke_api_key))
@@ -646,11 +646,12 @@ async fn api_rollback_config(
     if let Ok(mut guard) = state.config.write() {
         *guard = restored_cfg;
     }
+    let _ = state.listeners.reload_listeners(&state).await;
     info!(backup = %name, "Configuration rolled back successfully");
     Json(json!({
         "status": "rolled_back",
         "backup": name,
-        "restart_required": true,
+        "restart_required": false,
     }))
     .into_response()
 }
@@ -1041,8 +1042,32 @@ async fn api_test_alert(State(state): State<AppState>, headers: HeaderMap) -> im
     Json(json!({ "status": "sent" })).into_response()
 }
 
-async fn index() -> Html<&'static str> {
-    Html(INDEX_HTML)
+async fn index() -> Response {
+    // Allow hot-swapping dashboard UI without rebuilding/restarting when data/dashboard/index.html exists
+    if let Ok(disk_html) = tokio::fs::read_to_string("data/dashboard/index.html").await {
+        return (
+            [(header::CACHE_CONTROL, "no-store")],
+            Html(disk_html),
+        )
+            .into_response();
+    }
+    Html(INDEX_HTML).into_response()
+}
+
+async fn api_clear_events(State(state): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
+    if !require_admin(&state, &headers) {
+        return (StatusCode::FORBIDDEN, Json(json!({ "error": "Chỉ tài khoản admin mới được xoá Security Events." }))).into_response();
+    }
+    let cleared = state.metrics.clear_events();
+    Json(json!({ "status": "cleared", "cleared": cleared })).into_response()
+}
+
+async fn api_clear_logs(State(state): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
+    if !require_admin(&state, &headers) {
+        return (StatusCode::FORBIDDEN, Json(json!({ "error": "Chỉ tài khoản admin mới được xoá Access Logs." }))).into_response();
+    }
+    let cleared = state.metrics.clear_logs();
+    Json(json!({ "status": "cleared", "cleared": cleared })).into_response()
 }
 
 async fn api_overview(State(state): State<AppState>) -> Json<OverviewResponse> {
@@ -1330,11 +1355,12 @@ async fn api_backup_restore(
     if let Ok(mut g) = state.config.write() {
         *g = parsed;
     }
+    let _ = state.listeners.reload_listeners(&state).await;
     let imported_apps = state.apps.import_json(bundle.applications).map(|v| v.len()).unwrap_or(0);
     Json(json!({
         "status": "restored",
         "apps_imported": imported_apps,
-        "restart_required": true,
+        "restart_required": false,
     }))
     .into_response()
 }
@@ -1462,9 +1488,12 @@ async fn api_update_routing(
     if let Ok(mut guard) = state.config.write() {
         *guard = new_cfg;
     }
+    let listener_reload = state.listeners.reload_listeners(&state).await;
     Json(json!({
         "status": "saved",
-        "restart_required": listeners_changed,
+        "listeners_changed": listeners_changed,
+        "listeners_reloaded": listener_reload.ok(),
+        "restart_required": false,
     }))
     .into_response()
 }
@@ -1968,8 +1997,9 @@ async fn api_put_raw_config(
     if let Ok(mut guard) = state.config.write() {
         *guard = parsed;
     }
+    let _ = state.listeners.reload_listeners(&state).await;
     info!("Raw config.toml updated and reloaded from dashboard");
-    Json(json!({ "status": "saved", "restart_required": true })).into_response()
+    Json(json!({ "status": "saved", "restart_required": false })).into_response()
 }
 
 async fn api_get_config(State(state): State<AppState>) -> impl IntoResponse {
@@ -2027,6 +2057,7 @@ async fn api_approve_proposal(
             if let Ok(mut g) = state.config.write() {
                 *g = parsed;
             }
+            let _ = state.listeners.reload_listeners(&state).await;
         }
     }
     Json(json!({ "status": "approved_and_deployed", "proposal": proposal })).into_response()
@@ -2061,8 +2092,9 @@ async fn api_reload_config(State(state): State<AppState>, headers: HeaderMap) ->
             if let Ok(mut guard) = state.config.write() {
                 *guard = new_cfg;
             }
-            info!("Configuration reloaded from {}", state.config_path.display());
-            Json(json!({ "status": "reloaded" })).into_response()
+            let (started, stopped) = state.listeners.reload_listeners(&state).await.unwrap_or((0, 0));
+            info!(started = started, stopped = stopped, "Configuration reloaded from {}", state.config_path.display());
+            Json(json!({ "status": "reloaded", "listeners_started": started, "listeners_stopped": stopped })).into_response()
         }
         Err(e) => (
             StatusCode::BAD_REQUEST,
@@ -2128,6 +2160,7 @@ async fn api_import_apply(
     if let Ok(mut guard) = state.config.write() {
         *guard = cfg;
     }
+    let _ = state.listeners.reload_listeners(&state).await;
 
     Json(json!({
         "status": "imported",
@@ -2136,7 +2169,7 @@ async fn api_import_apply(
         "listeners_imported": parsed.listeners.len(),
         "backends_imported": parsed.backends.len(),
         "warnings": parsed.warnings,
-        "restart_required": true,
+        "restart_required": false,
     }))
     .into_response()
 }

@@ -8,6 +8,7 @@ use crate::config::Config;
 use crate::firmware::FirmwareManager;
 use crate::metrics::Metrics;
 use crate::nodes::NodeRegistry;
+use crate::proxy::ListenerManager;
 use crate::security::SecurityEngine;
 use crate::tls::TlsManager;
 use crate::users::UserStore;
@@ -41,6 +42,8 @@ pub struct AppState {
     pub approvals: Arc<ApprovalStore>,
     /// OPNsense-style firmware check & updater trigger manager
     pub firmware: Arc<FirmwareManager>,
+    /// Live reverse-proxy listener manager (hot-reload [[listeners]] without restart)
+    pub listeners: Arc<ListenerManager>,
 }
 
 impl AppState {
