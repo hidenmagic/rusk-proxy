@@ -6,24 +6,6 @@
   <title>Rusk Proxy — Monitoring Dashboard</title>
   <style>
     :root {
-      --bg: #f4f6fb;
-      --panel: #ffffff;
-      --panel-2: #eef2f8;
-      --border: #d8e0ec;
-      --text: #0f172a;
-      --muted: #64748b;
-      --accent: #0284c7;
-      --accent-fg: #ffffff;
-      --green: #16a34a;
-      --amber: #d97706;
-      --red: #dc2626;
-      --purple: #7c3aed;
-      --overlay-bg: rgba(244,246,251,.96);
-      --savebar-bg: rgba(255,255,255,.94);
-      --grid-line: #e2e8f0;
-      --log-fg: #1e293b;
-    }
-    [data-theme="dark"] {
       --bg: #0b0f19;
       --panel: #111827;
       --panel-2: #172033;
@@ -31,15 +13,10 @@
       --text: #e5e7eb;
       --muted: #94a3b8;
       --accent: #38bdf8;
-      --accent-fg: #0b0f19;
       --green: #22c55e;
       --amber: #f59e0b;
       --red: #ef4444;
       --purple: #a78bfa;
-      --overlay-bg: rgba(11,15,25,.96);
-      --savebar-bg: rgba(17,24,39,.95);
-      --grid-line: #1e293b;
-      --log-fg: #cbd5e1;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -87,7 +64,7 @@
       font-weight: 500;
     }
     button:hover { border-color: var(--accent); }
-    button.primary { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); font-weight: 600; }
+    button.primary { background: var(--accent); color: #0b0f19; border-color: var(--accent); font-weight: 600; }
     button.danger { background: rgba(239,68,68,.15); color: var(--red); border-color: rgba(239,68,68,.4); }
     nav.tabs {
       display: flex;
@@ -175,7 +152,7 @@
     .save-bar {
       position: sticky; bottom: 16px; margin-top: 16px;
       display: flex; justify-content: space-between; align-items: center; gap: 12px;
-      background: var(--savebar-bg); backdrop-filter: blur(8px);
+      background: rgba(17,24,39,.95); backdrop-filter: blur(8px);
       border: 1px solid var(--border); border-radius: 12px; padding: 12px 16px;
       box-shadow: 0 8px 30px rgba(0,0,0,.45);
     }
@@ -185,16 +162,6 @@
       background: var(--panel-2); border: 1px solid var(--accent); font-size: 13px; display: none; z-index: 99;
     }
   </style>
-  <script>
-    (function () {
-      try {
-        var t = localStorage.getItem('rusk_theme') || 'light';
-        document.documentElement.setAttribute('data-theme', t);
-      } catch (_) {
-        document.documentElement.setAttribute('data-theme', 'light');
-      }
-    })();
-  </script>
 </head>
 <body>
   <header>
@@ -209,14 +176,13 @@
       <span class="badge ok" id="rl-badge">Rate Limit: ON</span>
       <a href="/metrics" target="_blank" style="text-decoration:none"><button type="button">/metrics</button></a>
       <a href="/docs" target="_blank" style="text-decoration:none"><button type="button">API Docs</button></a>
-      <button id="theme-toggle-btn" type="button" onclick="toggleTheme()" title="Chuyển giao diện Sáng / Tối">🌙 Dark</button>
       <button onclick="reloadConfig()">↻ Reload</button>
       <button id="logout-btn" class="hidden" onclick="doLogout()">Đăng xuất</button>
     </div>
   </header>
 
   <!-- INITIAL ADMIN SETUP OVERLAY -->
-  <div id="setup-overlay" class="hidden" style="position:fixed;inset:0;background:var(--overlay-bg);z-index:210;display:flex;align-items:center;justify-content:center">
+  <div id="setup-overlay" class="hidden" style="position:fixed;inset:0;background:rgba(11,15,25,.97);z-index:210;display:flex;align-items:center;justify-content:center">
     <div class="card" style="width:380px;max-width:92vw">
       <h3 style="font-size:16px;color:var(--text);margin-bottom:6px">Thiết lập tài khoản Admin lần đầu</h3>
       <p class="kpi-sub" style="margin-bottom:14px">Hệ thống chưa có tài khoản quản trị. Hãy tạo Admin để bảo mật Dashboard trước khi sử dụng.</p>
@@ -233,7 +199,7 @@
   </div>
 
   <!-- LOGIN OVERLAY -->
-  <div id="login-overlay" class="hidden" style="position:fixed;inset:0;background:var(--overlay-bg);z-index:200;display:flex;align-items:center;justify-content:center">
+  <div id="login-overlay" class="hidden" style="position:fixed;inset:0;background:rgba(11,15,25,.95);z-index:200;display:flex;align-items:center;justify-content:center">
     <div class="card" style="width:360px;max-width:92vw">
       <h3 style="font-size:16px;color:var(--text);margin-bottom:6px">Đăng nhập Rusk Proxy</h3>
       <p class="kpi-sub" style="margin-bottom:14px">Nhập tài khoản admin hoặc Bearer token.</p>
@@ -259,7 +225,6 @@
     <button data-tab="events">Security Events</button>
     <button data-tab="audit">Audit &amp; Rollback</button>
     <button data-tab="settings">Cấu hình hệ thống</button>
-    <button data-tab="egress">Kiểm soát Internet</button>
     <button data-tab="logs">Access Logs</button>
   </nav>
 
@@ -901,7 +866,7 @@
             <div id="fw-progress-bar" class="bar-fill" style="width:0%;background:var(--accent);transition:width .35s ease"></div>
           </div>
         </div>
-        <pre id="fw-log" style="margin:0;padding:10px 12px;border-radius:8px;background:var(--bg);border:1px solid var(--border);font-size:11px;max-height:180px;overflow:auto;color:var(--log-fg);white-space:pre-wrap">Chưa có log cập nhật Firmware. (Trên Linux chạy 1 lần: sudo ./deploy/updater/install-updater.sh)</pre>
+        <pre id="fw-log" style="margin:0;padding:10px 12px;border-radius:8px;background:var(--bg);border:1px solid var(--border);font-size:11px;max-height:180px;overflow:auto;color:#cbd5e1;white-space:pre-wrap">Chưa có log cập nhật Firmware. (Trên Linux chạy 1 lần: sudo ./deploy/updater/install-updater.sh)</pre>
       </div>
 
       <div class="card" style="margin-bottom:16px">
@@ -930,83 +895,6 @@
 </section>
 
     <!-- LOGS -->
-    <!-- EGRESS / INTERNET CONTROL -->
-    <section id="tab-egress" class="hidden">
-      <div class="card" style="margin-bottom:16px">
-        <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px">
-          <div>
-            <h3 style="margin:0;color:var(--text)">Kiểm soát Internet thiết bị (Forward Proxy + DNS Filter)</h3>
-            <div class="kpi-sub">Module tách riêng khỏi Reverse Proxy — hỗ trợ HTTP/HTTPS <code>CONNECT</code> (không MITM SSL), lọc DNS UDP &amp; rule theo IP/CIDR/khung giờ.</div>
-          </div>
-          <div class="row" style="gap:8px">
-            <span id="eg-status-badge" class="badge">Tắt</span>
-            <button onclick="loadEgress()">↻ Tải lại</button>
-            <button class="primary" onclick="saveEgressConfig()">Lưu &amp; Áp dụng</button>
-          </div>
-        </div>
-        <div class="form-grid" style="margin-bottom:10px">
-          <label class="toggle"><input type="checkbox" id="eg-enabled"> Bật module Kiểm soát Internet</label>
-          <label class="toggle"><input type="checkbox" id="eg-proxy-en" checked> Forward Proxy (HTTP/HTTPS)</label>
-          <label class="toggle"><input type="checkbox" id="eg-dns-en" checked> DNS Filter (UDP)</label>
-        </div>
-        <div class="form-grid" style="margin-bottom:12px">
-          <label class="field">Proxy Bind (VD: 0.0.0.0:3128)<input id="eg-proxy-bind" class="mono" value="0.0.0.0:3128"></label>
-          <label class="field">DNS Bind (VD: 0.0.0.0:53)<input id="eg-dns-bind" class="mono" value="0.0.0.0:53"></label>
-          <label class="field">Upstream DNS (VD: 1.1.1.1:53)<input id="eg-upstream-dns" class="mono" value="1.1.1.1:53"></label>
-        </div>
-        <div class="grid cols-2" style="gap:12px">
-          <label class="field">
-            <span>Domain chặn toàn cục (mỗi dòng 1 domain — tự chặn subdomain)</span>
-            <div class="row" style="gap:6px;margin:4px 0">
-              <button type="button" onclick="egAddPreset('social')">+ Mạng xã hội</button>
-              <button type="button" onclick="egAddPreset('video')">+ Video / Game</button>
-              <button type="button" onclick="egAddPreset('ads')">+ Quảng cáo</button>
-            </div>
-            <textarea id="eg-global-block" class="mono" style="min-height:110px" placeholder="facebook.com&#10;tiktok.com"></textarea>
-          </label>
-          <label class="field">
-            <span>Domain cho phép toàn cục (ưu tiên cao hơn danh sách chặn)</span>
-            <textarea id="eg-global-allow" class="mono" style="min-height:142px" placeholder="zalo.me&#10;github.com"></textarea>
-          </label>
-        </div>
-      </div>
-
-      <div class="card" style="margin-bottom:16px">
-        <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px">
-          <h3 style="margin:0">Quản lý rule theo Thiết bị (IP / CIDR)</h3>
-          <button onclick="egAddDevice()">+ Thêm thiết bị</button>
-        </div>
-        <div id="eg-devices-form" class="grid" style="gap:10px"></div>
-      </div>
-
-      <div class="card" style="margin-bottom:16px">
-        <h3 style="margin-top:0">Thiết bị đang truy cập Internet</h3>
-        <table>
-          <thead><tr><th>IP</th><th>Tên / Nhóm</th><th>Tổng req</th><th>Bị chặn</th><th>Domain gần nhất</th><th>Lần cuối</th><th></th></tr></thead>
-          <tbody id="eg-stats-table"></tbody>
-        </table>
-      </div>
-
-      <div class="card">
-        <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px">
-          <h3 style="margin:0">Log truy cập Internet (HTTP / HTTPS / DNS)</h3>
-          <div class="row" style="flex-wrap:wrap;gap:8px">
-            <input id="eg-log-q" placeholder="Tìm IP, thiết bị, domain..." style="width:220px" oninput="loadEgressLogs()" />
-            <select id="eg-log-action" onchange="loadEgressLogs()">
-              <option value="">Tất cả</option>
-              <option value="allow">Cho phép</option>
-              <option value="block">Bị chặn</option>
-            </select>
-            <button class="danger" onclick="clearEgressLogs()">🗑 Xoá log</button>
-          </div>
-        </div>
-        <table>
-          <thead><tr><th>Thời gian</th><th>Thiết bị / IP</th><th>Giao thức</th><th>Domain</th><th>Hành động</th><th>Lý do</th></tr></thead>
-          <tbody id="eg-logs-table"></tbody>
-        </table>
-      </div>
-    </section>
-
     <section id="tab-logs" class="hidden">
       <div class="card">
         <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px">
@@ -1036,20 +924,6 @@
 
   <script>
     const $ = id => document.getElementById(id);
-    function applyThemeBtn() {
-      const btn = $('theme-toggle-btn');
-      if (!btn) return;
-      const cur = document.documentElement.getAttribute('data-theme') || 'light';
-      btn.textContent = cur === 'dark' ? '☀️ Light' : '🌙 Dark';
-    }
-    function toggleTheme() {
-      const cur = document.documentElement.getAttribute('data-theme') || 'light';
-      const next = cur === 'dark' ? 'light' : 'dark';
-      document.documentElement.setAttribute('data-theme', next);
-      try { localStorage.setItem('rusk_theme', next); } catch (_) {}
-      applyThemeBtn();
-    }
-    applyThemeBtn();
     const fmtTime = iso => iso ? new Date(iso).toLocaleTimeString('vi-VN') : '-';
     const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     function toast(msg) {
@@ -1075,7 +949,6 @@
         if (tab === 'events') loadEvents();
         if (tab === 'audit') loadAudit();
         if (tab === 'settings') loadSettings();
-        if (tab === 'egress') loadEgress();
         if (tab === 'logs') loadLogs();
         if (tab === 'backends') loadBackends();
       });
@@ -1102,7 +975,7 @@
       }).join(' ');
       svg.innerHTML = `
         <line x1="${pad}" y1="${h-pad}" x2="${w-pad}" y2="${h-pad}" stroke="#243047" />
-        <line x1="${pad}" y1="${pad}" x2="${w-pad}" y2="${pad}" stroke="var(--grid-line)" stroke-dasharray="3,3" />
+        <line x1="${pad}" y1="${pad}" x2="${w-pad}" y2="${pad}" stroke="#1e293b" stroke-dasharray="3,3" />
         <polyline fill="none" stroke="#38bdf8" stroke-width="2" points="${line('rps')}" />
         <polyline fill="none" stroke="#ef4444" stroke-width="2" points="${line('blocked_per_sec')}" />
         <text x="${pad}" y="14" fill="#64748b" font-size="10">max ${maxVal}/s</text>
@@ -2771,163 +2644,11 @@
 
     loadOverview();
     setInterval(() => {
-      let egDevices = [];
-    const EG_PRESETS = {
-      social: ['facebook.com', 'fbcdn.net', 'instagram.com', 'tiktok.com', 'twitter.com', 'x.com'],
-      video: ['youtube.com', 'netflix.com', 'twitch.tv', 'steampowered.com', 'roblox.com'],
-      ads: ['doubleclick.net', 'googlesyndication.com', 'googleadservices.com', 'adservice.google.com'],
-    };
-
-    function egAddPreset(key) {
-      const list = ($('eg-global-block').value || '').split('\n').map(s => s.trim()).filter(Boolean);
-      for (const d of (EG_PRESETS[key] || [])) {
-        if (!list.includes(d)) list.push(d);
-      }
-      $('eg-global-block').value = list.join('\n');
-    }
-
-    async function loadEgress() {
-      try {
-        const cfg = await fetch('/api/egress/config').then(r => r.json());
-        $('eg-enabled').checked = !!cfg.enabled;
-        $('eg-proxy-en').checked = cfg.proxy_enabled !== false;
-        $('eg-dns-en').checked = cfg.dns_enabled !== false;
-        $('eg-proxy-bind').value = cfg.proxy_bind || '0.0.0.0:3128';
-        $('eg-dns-bind').value = cfg.dns_bind || '0.0.0.0:53';
-        $('eg-upstream-dns').value = cfg.upstream_dns || '1.1.1.1:53';
-        $('eg-global-block').value = (cfg.global_block_domains || []).join('\n');
-        $('eg-global-allow').value = (cfg.global_allow_domains || []).join('\n');
-        egDevices = Array.isArray(cfg.devices) ? cfg.devices : [];
-        const b = $('eg-status-badge');
-        b.textContent = cfg.enabled ? 'Đang bật' : 'Tắt';
-        b.className = 'badge ' + (cfg.enabled ? 'ok' : '');
-        renderEgDevices();
-        loadEgressRuntime();
-      } catch (_) {}
-    }
-
-    function renderEgDevices() {
-      const box = $('eg-devices-form');
-      if (!egDevices.length) {
-        box.innerHTML = '<div class="kpi-sub">Chưa có thiết bị nào. Nhấn <strong>+ Thêm thiết bị</strong> hoặc chọn từ bảng thiết bị đang truy cập bên dưới.</div>';
-        return;
-      }
-      box.innerHTML = egDevices.map((d, i) => `
-        <div class="card" style="background:var(--bg);padding:12px">
-          <div class="form-grid" style="margin-bottom:8px">
-            <label class="field">Tên thiết bị<input value="${esc(d.name)}" onchange="egDevices[${i}].name=this.value"></label>
-            <label class="field">IP hoặc CIDR<input class="mono" value="${esc(d.ip_or_cidr)}" placeholder="192.168.50.10" onchange="egDevices[${i}].ip_or_cidr=this.value"></label>
-            <label class="field">Nhóm<input value="${esc(d.group || 'Default')}" onchange="egDevices[${i}].group=this.value"></label>
-            <label class="field">Khung giờ chặn (HH:MM-HH:MM)<input class="mono" value="${esc(d.block_schedule || '')}" placeholder="08:00-17:30" onchange="egDevices[${i}].block_schedule=this.value"></label>
-          </div>
-          <div class="grid cols-2" style="gap:8px;margin-bottom:8px">
-            <label class="field">Domain chặn riêng (phẩy/dòng)<input class="mono" value="${esc((d.block_domains||[]).join(', '))}" onchange="egDevices[${i}].block_domains=this.value.split(/[,\\n]/).map(s=>s.trim()).filter(Boolean)"></label>
-            <label class="field">Domain cho phép riêng<input class="mono" value="${esc((d.allow_domains||[]).join(', '))}" onchange="egDevices[${i}].allow_domains=this.value.split(/[,\\n]/).map(s=>s.trim()).filter(Boolean)"></label>
-          </div>
-          <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px">
-            <div class="row" style="gap:14px">
-              <label class="toggle"><input type="checkbox" ${d.enabled !== false ? 'checked' : ''} onchange="egDevices[${i}].enabled=this.checked"> Kích hoạt</label>
-              <label class="toggle"><input type="checkbox" ${d.block_internet ? 'checked' : ''} onchange="egDevices[${i}].block_internet=this.checked"> Khoá toàn bộ Internet</label>
-            </div>
-            <button class="danger" onclick="egDevices.splice(${i},1);renderEgDevices()">Xoá</button>
-          </div>
-        </div>
-      `).join('');
-    }
-
-    function egAddDevice(ip = '') {
-      egDevices.push({
-        name: ip ? `Device ${ip}` : 'Thiết bị mới',
-        ip_or_cidr: ip,
-        group: 'Staff',
-        block_internet: false,
-        block_domains: [],
-        allow_domains: [],
-        block_schedule: '',
-        enabled: true,
-      });
-      renderEgDevices();
-    }
-
-    async function saveEgressConfig() {
-      const body = {
-        enabled: $('eg-enabled').checked,
-        proxy_enabled: $('eg-proxy-en').checked,
-        proxy_bind: $('eg-proxy-bind').value.trim(),
-        dns_enabled: $('eg-dns-en').checked,
-        dns_bind: $('eg-dns-bind').value.trim(),
-        upstream_dns: $('eg-upstream-dns').value.trim() || '1.1.1.1:53',
-        global_block_domains: $('eg-global-block').value.split('\n').map(s => s.trim()).filter(Boolean),
-        global_allow_domains: $('eg-global-allow').value.split('\n').map(s => s.trim()).filter(Boolean),
-        devices: egDevices,
-      };
-      const r = await fetch('/api/egress/config', { method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
-      const d = await r.json().catch(() => ({}));
-      if (r.ok) {
-        toast('Đã lưu & áp dụng cấu hình Kiểm soát Internet!');
-        loadEgress();
-      } else {
-        toast(d.error || 'Lỗi lưu cấu hình Kiểm soát Internet');
-      }
-    }
-
-    async function loadEgressRuntime() {
-      loadEgressStats();
-      loadEgressLogs();
-    }
-
-    async function loadEgressStats() {
-      try {
-        const list = await fetch('/api/egress/devices').then(r => r.json());
-        $('eg-stats-table').innerHTML = !list.length
-          ? '<tr><td colspan="7" style="color:var(--muted)">Chưa có thiết bị nào đi qua Forward Proxy / DNS Filter</td></tr>'
-          : list.map(s => `<tr>
-              <td class="mono">${esc(s.ip)}</td>
-              <td>${esc(s.device_name)} <span class="badge">${esc(s.group)}</span></td>
-              <td>${s.total_requests}</td>
-              <td style="color:${s.blocked_requests ? 'var(--red)' : 'var(--muted)'}">${s.blocked_requests}</td>
-              <td class="mono">${esc(s.last_domain || '-')}</td>
-              <td>${fmtTime(s.last_seen)}</td>
-              <td><button onclick="egAddDevice('${esc(s.ip)}')">+ Thêm rule</button></td>
-            </tr>`).join('');
-      } catch (_) {}
-    }
-
-    async function loadEgressLogs() {
-      try {
-        const q = ($('eg-log-q') && $('eg-log-q').value.trim()) || '';
-        const action = ($('eg-log-action') && $('eg-log-action').value) || '';
-        const params = new URLSearchParams();
-        if (q) params.set('q', q);
-        if (action) params.set('action', action);
-        const list = await fetch('/api/egress/logs?' + params.toString()).then(r => r.json());
-        $('eg-logs-table').innerHTML = !list.length
-          ? '<tr><td colspan="6" style="color:var(--muted)">Chưa có log truy cập Internet</td></tr>'
-          : list.map(l => `<tr>
-              <td>${fmtTime(l.timestamp)}</td>
-              <td>${esc(l.device_name)} <span class="mono" style="color:var(--muted)">(${esc(l.client_ip)})</span></td>
-              <td><span class="badge info">${esc(l.protocol.toUpperCase())}</span></td>
-              <td class="mono">${esc(l.domain)}</td>
-              <td><span class="badge ${l.action === 'block' ? 'err' : 'ok'}">${l.action === 'block' ? 'BLOCK' : 'ALLOW'}</span></td>
-              <td style="color:var(--muted)">${esc(l.reason)}</td>
-            </tr>`).join('');
-      } catch (_) {}
-    }
-
-    async function clearEgressLogs() {
-      if (!window.confirm('Xoá toàn bộ log truy cập Internet?')) return;
-      const r = await fetch('/api/egress/logs', { method: 'DELETE' });
-      const d = await r.json().catch(() => ({}));
-      if (r.ok) { toast(`Đã xoá ${d.cleared || 0} log Internet`); loadEgressLogs(); }
-      else toast(d.error || 'Không xoá được log');
-    }
-
-    loadOverview();
+      loadOverview();
       if (!$('tab-backends').classList.contains('hidden')) loadBackends();
       if (!$('tab-bans').classList.contains('hidden')) loadIpStats();
       if (!$('tab-tls').classList.contains('hidden')) loadAcmeStatuses();
       if (!$('tab-events').classList.contains('hidden')) loadEvents();
-      if (!$('tab-egress').classList.contains('hidden')) loadEgressRuntime();
       if (!$('tab-logs').classList.contains('hidden')) loadLogs();
     }, 2000);
   </script>

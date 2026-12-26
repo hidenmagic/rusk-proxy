@@ -327,10 +327,6 @@ pub fn spawn_dashboard(state: AppState) -> Result<()> {
         .route("/api/firmware/check", post(api_firmware_check))
         .route("/api/firmware/update", post(api_firmware_update))
         .route("/api/firmware/log", get(api_firmware_log))
-        .route("/api/egress/status", get(api_egress_status))
-        .route("/api/egress/config", get(api_egress_get_config).put(api_egress_save_config))
-        .route("/api/egress/devices", get(api_egress_devices))
-        .route("/api/egress/logs", get(api_egress_logs).delete(api_egress_clear_logs))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),
             require_auth_middleware,
@@ -2262,90 +2258,4 @@ async fn api_firmware_update(
 async fn api_firmware_log(State(state): State<AppState>) -> impl IntoResponse {
     let (log, pending) = state.firmware.read_log();
     Json(json!({ "log": log, "pending": pending }))
-}
-
-// ============================================================================
-// Standalone Internet Control / Egress APIs
-// ============================================================================
-
-#[derive(Deserialize)]
-struct EgressLogQuery {
-    q: Option<String>,
-    action: Option<String>,
-    limit: Option<usize>,
-}
-
-async fn api_egress_status(State(state): State<AppState>) -> impl IntoResponse {
-    Json(state.egress.status_summary())
-}
-
-async fn api_egress_get_config(State(state): State<AppState>) -> impl IntoResponse {
-    Json(state.egress.config())
-}
-
-async fn api_egress_save_config(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(next_egress): Json<crate::egress::EgressConfig>,
-) -> impl IntoResponse {
-    if !require_admin(&state, &headers) {
-        return (
-            StatusCode::FORBIDDEN,
-            Json(json!({ "error": "Chỉ tài khoản admin mới được cấu hình Kiểm soát Internet." })),
-        )
-            .into_response();
-    }
-    if next_egress.proxy_enabled && next_egress.proxy_bind.parse::<SocketAddr>().is_err() {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(json!({ "error": format!("proxy_bind không hợp lệ: {}", next_egress.proxy_bind) })),
-        )
-            .into_response();
-    }
-    if next_egress.dns_enabled && next_egress.dns_bind.parse::<SocketAddr>().is_err() {
-        return (
-            StatusCode::BAD_REQUEST,
-            Json(json!({ "error": format!("dns_bind không hợp lệ: {}", next_egress.dns_bind) })),
-        )
-            .into_response();
-    }
-    let mut cfg = state.current_config();
-    cfg.egress = next_egress.clone();
-    if let Err(e) = save_config_with_backup(&state, &cfg) {
-        return (StatusCode::BAD_REQUEST, Json(json!({ "error": e.to_string() }))).into_response();
-    }
-    if let Ok(mut g) = state.config.write() {
-        *g = cfg;
-    }
-    if let Err(e) = state.egress.apply_config(&next_egress).await {
-        return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e.to_string() }))).into_response();
-    }
-    Json(json!({ "status": "saved", "summary": state.egress.status_summary() })).into_response()
-}
-
-async fn api_egress_devices(State(state): State<AppState>) -> impl IntoResponse {
-    Json(state.egress.list_device_stats())
-}
-
-async fn api_egress_logs(
-    State(state): State<AppState>,
-    Query(q): Query<EgressLogQuery>,
-) -> impl IntoResponse {
-    let limit = q.limit.unwrap_or(200).min(500);
-    Json(state.egress.list_logs(q.q.as_deref(), q.action.as_deref(), limit))
-}
-
-async fn api_egress_clear_logs(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-) -> impl IntoResponse {
-    if !require_admin(&state, &headers) {
-        return (
-            StatusCode::FORBIDDEN,
-            Json(json!({ "error": "Chỉ tài khoản admin mới được xoá log Internet." })),
-        )
-            .into_response();
-    }
-    let cleared = state.egress.clear_logs();
-    Json(json!({ "status": "cleared", "cleared": cleared })).into_response()
 }

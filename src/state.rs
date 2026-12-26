@@ -5,7 +5,6 @@ use crate::audit::AuditLog;
 use crate::balancer::BalancerManager;
 use crate::cache::HttpCache;
 use crate::config::Config;
-use crate::egress::EgressManager;
 use crate::firmware::FirmwareManager;
 use crate::metrics::Metrics;
 use crate::nodes::NodeRegistry;
@@ -45,8 +44,6 @@ pub struct AppState {
     pub firmware: Arc<FirmwareManager>,
     /// Live reverse-proxy listener manager (hot-reload [[listeners]] without restart)
     pub listeners: Arc<ListenerManager>,
-    /// Standalone Internet Control / Egress module (Forward Proxy + DNS Filter)
-    pub egress: Arc<EgressManager>,
 }
 
 impl AppState {
