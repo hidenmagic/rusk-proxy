@@ -294,6 +294,22 @@
           <div id="ov-recent-changes" class="kpi-sub">Chưa có thay đổi nào.</div>
         </div>
       </div>
+      <div class="grid cols-2" style="margin-top:16px">
+        <div class="card">
+          <h3>Stats theo Backend (HAProxy-style)</h3>
+          <table>
+            <thead><tr><th>Backend</th><th>Req</th><th>2xx/3xx</th><th>4xx/5xx</th><th>Lỗi %</th><th>TB / P95</th></tr></thead>
+            <tbody id="ov-backend-stats"><tr><td colspan="6" style="color:var(--muted)">Chưa có dữ liệu</td></tr></tbody>
+          </table>
+        </div>
+        <div class="card">
+          <h3>Stats theo Domain</h3>
+          <table>
+            <thead><tr><th>Domain</th><th>Req</th><th>2xx/3xx</th><th>4xx/5xx</th><th>Lỗi %</th><th>TB / P95</th></tr></thead>
+            <tbody id="ov-domain-stats"><tr><td colspan="6" style="color:var(--muted)">Chưa có dữ liệu</td></tr></tbody>
+          </table>
+        </div>
+      </div>
     </section>
 
     <!-- APPLICATIONS CRUD -->
@@ -990,6 +1006,24 @@
         b.classList.toggle('primary', Number(b.dataset.range) === secs);
       });
       loadOverview();
+    }
+
+    async function loadBreakdown() {
+      try {
+        const d = await fetch('/api/stats/breakdown').then(r => r.json());
+        const render = rows => !rows || !rows.length
+          ? '<tr><td colspan="6" style="color:var(--muted)">Chưa có dữ liệu</td></tr>'
+          : rows.map(r => `<tr>
+              <td class="mono">${esc(r.name)}</td>
+              <td>${r.requests}</td>
+              <td style="color:var(--green)">${r.s2xx}/${r.s3xx}</td>
+              <td style="color:${(r.s4xx+r.s5xx)?'var(--red)':'var(--muted)'}">${r.s4xx}/${r.s5xx}</td>
+              <td>${r.error_rate_pct}%</td>
+              <td class="mono">${r.avg_latency_ms} / ${r.p95_latency_ms} ms</td>
+            </tr>`).join('');
+        if ($('ov-backend-stats')) $('ov-backend-stats').innerHTML = render(d.backends);
+        if ($('ov-domain-stats')) $('ov-domain-stats').innerHTML = render(d.domains);
+      } catch (_) {}
     }
 
     async function loadOverview() {
@@ -2645,6 +2679,7 @@
     loadOverview();
     setInterval(() => {
       loadOverview();
+      if (!$('tab-overview').classList.contains('hidden')) loadBreakdown();
       if (!$('tab-backends').classList.contains('hidden')) loadBackends();
       if (!$('tab-bans').classList.contains('hidden')) loadIpStats();
       if (!$('tab-tls').classList.contains('hidden')) loadAcmeStatuses();

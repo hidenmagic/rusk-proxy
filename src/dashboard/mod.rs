@@ -267,6 +267,7 @@ pub fn spawn_dashboard(state: AppState) -> Result<()> {
     let protected = Router::new()
         .route("/metrics", get(api_prometheus))
         .route("/api/overview", get(api_overview))
+        .route("/api/stats/breakdown", get(api_stats_breakdown))
         .route("/api/metrics/history", get(api_history))
         .route("/api/backends", get(api_backends))
         .route("/api/events", get(api_events).delete(api_clear_events))
@@ -1195,6 +1196,11 @@ async fn api_import_apps(
         Ok(created) => (StatusCode::CREATED, Json(json!({ "imported": created.len(), "apps": created }))).into_response(),
         Err(e) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e.to_string() }))).into_response(),
     }
+}
+
+async fn api_stats_breakdown(State(state): State<AppState>) -> impl IntoResponse {
+    let (backends, domains) = state.metrics.breakdown_summary();
+    Json(json!({ "backends": backends, "domains": domains }))
 }
 
 async fn api_history(

@@ -766,6 +766,7 @@ fn new_backend(name: String) -> BackendConfig {
         max_retries: 0,
         passive_fail_threshold: 3,
         circuit_open_secs: 30,
+        send_proxy_protocol: String::new(),
     }
 }
 

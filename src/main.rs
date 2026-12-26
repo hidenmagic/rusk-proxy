@@ -170,8 +170,33 @@ async fn main() -> Result<()> {
     // Reverse proxy listeners (HTTP, HTTPS/H2, HTTP/3 QUIC)
     proxy::spawn_listeners(state).await?;
 
-    info!("Rusk Proxy is running. Press Ctrl+C to stop.");
-    tokio::signal::ctrl_c().await?;
-    info!("Shutting down Rusk Proxy...");
+    info!("Rusk Proxy is running. Press Ctrl+C (or send SIGTERM) to stop.");
+    wait_for_shutdown_signal().await;
+    info!("Shutdown signal received — draining active connections (max 5s)...");
+    let drain_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while tokio::time::Instant::now() < drain_deadline {
+        let active = metrics.active_connections.load(std::sync::atomic::Ordering::Relaxed);
+        if active == 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    info!("Shutting down Rusk Proxy cleanly.");
     Ok(())
+}
+
+async fn wait_for_shutdown_signal() {
+    #[cfg(unix)]
+    {
+        let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+            .expect("failed to register SIGTERM handler");
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {},
+            _ = sigterm.recv() => {},
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
+    }
 }

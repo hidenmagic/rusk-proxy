@@ -94,6 +94,99 @@ pub struct MetricsSnapshot {
     pub current_rps: u64,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct BreakdownRow {
+    pub name: String,
+    pub requests: u64,
+    pub s2xx: u64,
+    pub s3xx: u64,
+    pub s4xx: u64,
+    pub s5xx: u64,
+    pub error_rate_pct: f64,
+    pub avg_latency_ms: f64,
+    pub p95_latency_ms: f64,
+    pub last_seen: DateTime<Utc>,
+}
+
+struct ScopedStat {
+    requests: u64,
+    s2xx: u64,
+    s3xx: u64,
+    s4xx: u64,
+    s5xx: u64,
+    latency_sum_us: u64,
+    samples: VecDeque<u64>,
+    last_seen: DateTime<Utc>,
+}
+
+impl ScopedStat {
+    fn new(now: DateTime<Utc>) -> Self {
+        Self {
+            requests: 0,
+            s2xx: 0,
+            s3xx: 0,
+            s4xx: 0,
+            s5xx: 0,
+            latency_sum_us: 0,
+            samples: VecDeque::with_capacity(128),
+            last_seen: now,
+        }
+    }
+
+    fn record(&mut self, status: u16, latency_us: u64, now: DateTime<Utc>) {
+        self.requests += 1;
+        match status {
+            200..=299 => self.s2xx += 1,
+            300..=399 => self.s3xx += 1,
+            400..=499 => self.s4xx += 1,
+            500..=599 => self.s5xx += 1,
+            _ => {}
+        }
+        self.latency_sum_us += latency_us;
+        if self.samples.len() >= 128 {
+            self.samples.pop_front();
+        }
+        self.samples.push_back(latency_us);
+        self.last_seen = now;
+    }
+
+    fn to_row(&self, name: String) -> BreakdownRow {
+        let errs = self.s4xx + self.s5xx;
+        let error_rate_pct = if self.requests > 0 {
+            (((errs as f64) * 100.0 / (self.requests as f64)) * 100.0).round() / 100.0
+        } else {
+            0.0
+        };
+        let avg_latency_ms = if self.requests > 0 {
+            ((self.latency_sum_us as f64 / self.requests as f64 / 1000.0) * 100.0).round() / 100.0
+        } else {
+            0.0
+        };
+        let p95_latency_ms = if self.samples.is_empty() {
+            0.0
+        } else {
+            let mut sorted: Vec<u64> = self.samples.iter().copied().collect();
+            sorted.sort_unstable();
+            let idx = ((sorted.len() as f64 * 0.95).ceil() as usize)
+                .saturating_sub(1)
+                .min(sorted.len() - 1);
+            ((sorted[idx] as f64 / 1000.0) * 100.0).round() / 100.0
+        };
+        BreakdownRow {
+            name,
+            requests: self.requests,
+            s2xx: self.s2xx,
+            s3xx: self.s3xx,
+            s4xx: self.s4xx,
+            s5xx: self.s5xx,
+            error_rate_pct,
+            avg_latency_ms,
+            p95_latency_ms,
+            last_seen: self.last_seen,
+        }
+    }
+}
+
 pub struct Metrics {
     started_at: Instant,
     pub total_requests: AtomicU64,
@@ -130,6 +223,8 @@ pub struct Metrics {
     mem_used_mb: AtomicU64,
     mem_total_mb: AtomicU64,
     ip_stats: DashMap<String, IpCounter>,
+    backend_stats: DashMap<String, ScopedStat>,
+    domain_stats: DashMap<String, ScopedStat>,
 }
 
 impl Metrics {
@@ -167,6 +262,8 @@ impl Metrics {
             mem_used_mb: AtomicU64::new(0),
             mem_total_mb: AtomicU64::new(0),
             ip_stats: DashMap::new(),
+            backend_stats: DashMap::new(),
+            domain_stats: DashMap::new(),
         }
     }
 
@@ -319,6 +416,41 @@ impl Metrics {
             return n;
         }
         0
+    }
+
+    pub fn record_breakdown(&self, backend: &str, domain: &str, status: u16, latency_us: u64) {
+        let now = Utc::now();
+        let bkey = if backend.is_empty() { "-" } else { backend };
+        self.backend_stats
+            .entry(bkey.to_string())
+            .or_insert_with(|| ScopedStat::new(now))
+            .record(status, latency_us, now);
+        let dkey = domain.split(':').next().unwrap_or(domain).trim().to_lowercase();
+        let dkey = if dkey.is_empty() { "-".to_string() } else { dkey };
+        self.domain_stats
+            .entry(dkey)
+            .or_insert_with(|| ScopedStat::new(now))
+            .record(status, latency_us, now);
+    }
+
+    pub fn breakdown_summary(&self) -> (Vec<BreakdownRow>, Vec<BreakdownRow>) {
+        let mut backends: Vec<BreakdownRow> = self
+            .backend_stats
+            .iter()
+            .map(|kv| kv.value().to_row(kv.key().clone()))
+            .collect();
+        backends.sort_by(|a, b| b.requests.cmp(&a.requests));
+        backends.truncate(50);
+
+        let mut domains: Vec<BreakdownRow> = self
+            .domain_stats
+            .iter()
+            .map(|kv| kv.value().to_row(kv.key().clone()))
+            .collect();
+        domains.sort_by(|a, b| b.requests.cmp(&a.requests));
+        domains.truncate(50);
+
+        (backends, domains)
     }
 
     pub fn sample_tick(&self) {

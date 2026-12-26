@@ -589,6 +589,9 @@ pub struct BackendConfig {
     /// Circuit breaker open duration in seconds
     #[serde(default = "default_circuit_open")]
     pub circuit_open_secs: u64,
+    /// Optional PROXY Protocol header for `mode tcp` backends: "" | "v1" | "v2"
+    #[serde(default)]
+    pub send_proxy_protocol: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

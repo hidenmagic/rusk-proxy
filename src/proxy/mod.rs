@@ -32,7 +32,86 @@ use tokio_rustls::TlsAcceptor;
 use tracing::{debug, error, info, warn};
 
 pub type ProxyBody = Full<Bytes>;
+pub type RespBody = http_body_util::combinators::BoxBody<Bytes, hyper::Error>;
 type HttpClient = Client<hyper_rustls::HttpsConnector<HttpConnector>, ProxyBody>;
+
+const STREAM_BUFFER_LIMIT_BYTES: u64 = 2 * 1024 * 1024; // Stream responses > 2 MiB or unknown length directly
+
+fn full_body(bytes: Bytes) -> RespBody {
+    Full::new(bytes).map_err(|never| match never {}).boxed()
+}
+
+/// Bind a TCP listener with SO_REUSEADDR (+ SO_REUSEPORT on Unix) for seamless binary handovers.
+fn bind_tcp_reuseport(addr: SocketAddr) -> Result<TcpListener> {
+    let domain = if addr.is_ipv4() {
+        socket2::Domain::IPV4
+    } else {
+        socket2::Domain::IPV6
+    };
+    let sock = socket2::Socket::new(domain, socket2::Type::STREAM, Some(socket2::Protocol::TCP))?;
+    sock.set_reuse_address(true)?;
+    #[cfg(unix)]
+    sock.set_reuse_port(true)?;
+    sock.set_nonblocking(true)?;
+    sock.bind(&addr.into())?;
+    sock.listen(4096)?;
+    let std_listener: std::net::TcpListener = sock.into();
+    Ok(TcpListener::from_std(std_listener)?)
+}
+
+/// Encode HAProxy PROXY Protocol v1 text header (TCP4 / TCP6).
+pub fn encode_proxy_v1(src: SocketAddr, dst: SocketAddr) -> Vec<u8> {
+    let proto = match (src.ip(), dst.ip()) {
+        (IpAddr::V4(_), IpAddr::V4(_)) => "TCP4",
+        (IpAddr::V6(_), IpAddr::V6(_)) => "TCP6",
+        _ => "UNKNOWN",
+    };
+    if proto == "UNKNOWN" {
+        return b"PROXY UNKNOWN\r\n".to_vec();
+    }
+    format!(
+        "PROXY {} {} {} {} {}\r\n",
+        proto,
+        src.ip(),
+        dst.ip(),
+        src.port(),
+        dst.port()
+    )
+    .into_bytes()
+}
+
+/// Encode HAProxy PROXY Protocol v2 binary header (IPv4 / IPv6).
+pub fn encode_proxy_v2(src: SocketAddr, dst: SocketAddr) -> Vec<u8> {
+    const SIG: [u8; 12] = [
+        0x0D, 0x0A, 0x0D, 0x0A, 0x00, 0x0D, 0x0A, 0x51, 0x55, 0x49, 0x54, 0x0A,
+    ];
+    let mut buf = Vec::with_capacity(52);
+    buf.extend_from_slice(&SIG);
+    buf.push(0x21); // version 2, PROXY command
+    match (src, dst) {
+        (SocketAddr::V4(s), SocketAddr::V4(d)) => {
+            buf.push(0x11); // AF_INET | STREAM
+            buf.extend_from_slice(&12u16.to_be_bytes());
+            buf.extend_from_slice(&s.ip().octets());
+            buf.extend_from_slice(&d.ip().octets());
+            buf.extend_from_slice(&s.port().to_be_bytes());
+            buf.extend_from_slice(&d.port().to_be_bytes());
+        }
+        (SocketAddr::V6(s), SocketAddr::V6(d)) => {
+            buf.push(0x21); // AF_INET6 | STREAM
+            buf.extend_from_slice(&36u16.to_be_bytes());
+            buf.extend_from_slice(&s.ip().octets());
+            buf.extend_from_slice(&d.ip().octets());
+            buf.extend_from_slice(&s.port().to_be_bytes());
+            buf.extend_from_slice(&d.port().to_be_bytes());
+        }
+        _ => {
+            buf.push(0x00); // UNSPEC
+            buf.extend_from_slice(&0u16.to_be_bytes());
+        }
+    }
+    buf
+}
 
 fn build_upstream_client() -> HttpClient {
     let mut http = HttpConnector::new();
@@ -248,8 +327,8 @@ async fn run_http_listener(
     state: AppState,
     client: Arc<HttpClient>,
 ) -> Result<()> {
-    let listener = TcpListener::bind(addr).await?;
-    info!(name = %cfg.name, bind = %addr, redirect = cfg.redirect_to_https, "HTTP listener started");
+    let listener = bind_tcp_reuseport(addr)?;
+    info!(name = %cfg.name, bind = %addr, redirect = cfg.redirect_to_https, reuseport = true, "HTTP listener started");
 
     loop {
         let (stream, peer) = match listener.accept().await {
@@ -322,12 +401,13 @@ async fn run_https_listener(
 ) -> Result<()> {
     let tls_cfg = state.tls.server_config(cfg.enable_http2)?;
     let acceptor = TlsAcceptor::from(Arc::new(tls_cfg));
-    let listener = TcpListener::bind(addr).await?;
+    let listener = bind_tcp_reuseport(addr)?;
     info!(
         name = %cfg.name,
         bind = %addr,
         http2 = cfg.enable_http2,
         http3 = cfg.enable_http3,
+        reuseport = true,
         "HTTPS listener started"
     );
 
@@ -504,7 +584,7 @@ async fn run_http3_listener(
     Ok(())
 }
 
-async fn send_h3_response<S>(stream: &mut h3::server::RequestStream<S, Bytes>, resp: Response<ProxyBody>) -> Result<()>
+async fn send_h3_response<S>(stream: &mut h3::server::RequestStream<S, Bytes>, resp: Response<RespBody>) -> Result<()>
 where
     S: h3::quic::BidiStream<Bytes>,
 {
@@ -526,7 +606,7 @@ where
 async fn collect_limited_body(
     body: Incoming,
     max_bytes: usize,
-) -> Result<Bytes, Response<ProxyBody>> {
+) -> Result<Bytes, Response<RespBody>> {
     let collected = body
         .collect()
         .await
@@ -550,7 +630,7 @@ pub async fn handle_proxy_request(
     listener_cfg: &ListenerConfig,
     state: &AppState,
     client: &HttpClient,
-) -> Response<ProxyBody> {
+) -> Response<RespBody> {
     let start = Instant::now();
     let cfg = state.current_config();
     state.metrics.total_requests.fetch_add(1, Ordering::Relaxed);
@@ -574,7 +654,7 @@ pub async fn handle_proxy_request(
             return Response::builder()
                 .status(StatusCode::OK)
                 .header(header::CONTENT_TYPE, "text/plain")
-                .body(Full::new(Bytes::from(key_auth.value().clone())))
+                .body(full_body(Bytes::from(key_auth.value().clone())))
                 .unwrap();
         }
     }
@@ -628,7 +708,7 @@ pub async fn handle_proxy_request(
         return Response::builder()
             .status(StatusCode::MOVED_PERMANENTLY)
             .header(header::LOCATION, target)
-            .body(Full::new(Bytes::from_static(b"Redirecting to HTTPS")))
+            .body(full_body(Bytes::from_static(b"Redirecting to HTTPS")))
             .unwrap();
     }
 
@@ -747,7 +827,7 @@ pub async fn handle_proxy_request(
                 resp = resp.header(header::CONTENT_ENCODING, ce);
             }
             state.metrics.record_status(hit.status.as_u16());
-            return resp.body(Full::new(hit.body)).unwrap();
+            return resp.body(full_body(hit.body)).unwrap();
         }
     }
 
@@ -874,7 +954,7 @@ pub async fn handle_proxy_request(
 
     // Retry loop with passive healthcheck & circuit breaker
     let max_attempts = (pool.max_retries + 1).min(4);
-    let mut final_resp: Option<Response<ProxyBody>> = None;
+    let mut final_resp: Option<Response<RespBody>> = None;
     let mut used_server_url = String::new();
 
     for attempt in 0..max_attempts {
@@ -920,37 +1000,23 @@ pub async fn handle_proxy_request(
 
                 let (mut resp_parts, resp_body) = upstream_resp.into_parts();
                 strip_hop_by_hop(&mut resp_parts.headers);
-                let mut bytes = resp_body
-                    .collect()
-                    .await
-                    .map(|c| c.to_bytes())
-                    .unwrap_or_default();
 
-                if cfg.global.enable_gzip && accepts_gzip && bytes.len() >= 512
-                    && !resp_parts.headers.contains_key(header::CONTENT_ENCODING)
-                    && is_compressible(&resp_parts.headers)
-                {
-                    let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
-                    if encoder.write_all(&bytes).is_ok() {
-                        if let Ok(gz) = encoder.finish() {
-                            if gz.len() < bytes.len() {
-                                bytes = Bytes::from(gz);
-                                resp_parts.headers.insert(
-                                    header::CONTENT_ENCODING,
-                                    HeaderValue::from_static("gzip"),
-                                );
-                                resp_parts.headers.insert(
-                                    header::CONTENT_LENGTH,
-                                    HeaderValue::from_str(&bytes.len().to_string()).unwrap(),
-                                );
-                                resp_parts.headers.insert(
-                                    header::VARY,
-                                    HeaderValue::from_static("Accept-Encoding"),
-                                );
-                            }
-                        }
-                    }
-                }
+                // Stream large / unknown-length / SSE / gRPC responses directly through BoxBody (zero full-body buffering)
+                let content_len = resp_parts
+                    .headers
+                    .get(header::CONTENT_LENGTH)
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(|s| s.parse::<u64>().ok());
+                let ctype_low = resp_parts
+                    .headers
+                    .get(header::CONTENT_TYPE)
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or("")
+                    .to_lowercase();
+                let is_streaming_type = ctype_low.contains("text/event-stream")
+                    || ctype_low.contains("application/grpc");
+                let can_buffer_for_opt = !is_streaming_type
+                    && matches!(content_len, Some(n) if n <= STREAM_BUFFER_LIMIT_BYTES);
 
                 if let Some(ref cookie_name) = pool.sticky_cookie {
                     if let Ok(val) = HeaderValue::from_str(&format!(
@@ -961,29 +1027,68 @@ pub async fn handle_proxy_request(
                     }
                 }
 
-                if cfg.global.cache_enabled
-                    && crate::cache::HttpCache::is_request_cacheable(method.as_str(), &headers)
-                    && crate::cache::HttpCache::is_response_cacheable(resp_parts.status, &resp_parts.headers, bytes.len())
-                {
-                    state.cache.insert(
-                        cache_key.clone(),
-                        crate::cache::CachedResponse {
-                            status: resp_parts.status,
-                            content_type: resp_parts.headers.get(header::CONTENT_TYPE).cloned(),
-                            content_encoding: resp_parts.headers.get(header::CONTENT_ENCODING).cloned(),
-                            body: bytes.clone(),
-                            stored_at: Instant::now(),
-                            ttl: Duration::from_secs(cfg.global.cache_ttl_secs.max(1)),
-                        },
-                    );
-                    resp_parts.headers.insert(
-                        HeaderName::from_static("x-cache"),
-                        HeaderValue::from_static("MISS"),
-                    );
-                }
+                if can_buffer_for_opt {
+                    let mut bytes = resp_body
+                        .collect()
+                        .await
+                        .map(|c| c.to_bytes())
+                        .unwrap_or_default();
 
-                state.metrics.bytes_out.fetch_add(bytes.len() as u64, Ordering::Relaxed);
-                final_resp = Some(Response::from_parts(resp_parts, Full::new(bytes)));
+                    if cfg.global.enable_gzip && accepts_gzip && bytes.len() >= 512
+                        && !resp_parts.headers.contains_key(header::CONTENT_ENCODING)
+                        && is_compressible(&resp_parts.headers)
+                    {
+                        let mut encoder = GzEncoder::new(Vec::new(), Compression::fast());
+                        if encoder.write_all(&bytes).is_ok() {
+                            if let Ok(gz) = encoder.finish() {
+                                if gz.len() < bytes.len() {
+                                    bytes = Bytes::from(gz);
+                                    resp_parts.headers.insert(
+                                        header::CONTENT_ENCODING,
+                                        HeaderValue::from_static("gzip"),
+                                    );
+                                    resp_parts.headers.insert(
+                                        header::CONTENT_LENGTH,
+                                        HeaderValue::from_str(&bytes.len().to_string()).unwrap(),
+                                    );
+                                    resp_parts.headers.insert(
+                                        header::VARY,
+                                        HeaderValue::from_static("Accept-Encoding"),
+                                    );
+                                }
+                            }
+                        }
+                    }
+
+                    if cfg.global.cache_enabled
+                        && crate::cache::HttpCache::is_request_cacheable(method.as_str(), &headers)
+                        && crate::cache::HttpCache::is_response_cacheable(resp_parts.status, &resp_parts.headers, bytes.len())
+                    {
+                        state.cache.insert(
+                            cache_key.clone(),
+                            crate::cache::CachedResponse {
+                                status: resp_parts.status,
+                                content_type: resp_parts.headers.get(header::CONTENT_TYPE).cloned(),
+                                content_encoding: resp_parts.headers.get(header::CONTENT_ENCODING).cloned(),
+                                body: bytes.clone(),
+                                stored_at: Instant::now(),
+                                ttl: Duration::from_secs(cfg.global.cache_ttl_secs.max(1)),
+                            },
+                        );
+                        resp_parts.headers.insert(
+                            HeaderName::from_static("x-cache"),
+                            HeaderValue::from_static("MISS"),
+                        );
+                    }
+
+                    state.metrics.bytes_out.fetch_add(bytes.len() as u64, Ordering::Relaxed);
+                    final_resp = Some(Response::from_parts(resp_parts, full_body(bytes)));
+                } else {
+                    if let Some(n) = content_len {
+                        state.metrics.bytes_out.fetch_add(n, Ordering::Relaxed);
+                    }
+                    final_resp = Some(Response::from_parts(resp_parts, resp_body.boxed()));
+                }
                 break;
             }
             Ok(Err(e)) => {
@@ -1035,6 +1140,7 @@ pub async fn handle_proxy_request(
     let latency_ms = ((elapsed_us as f64 / 1000.0) * 100.0).round() / 100.0;
     state.metrics.record_status(status_code);
     state.metrics.record_latency_us(elapsed_us);
+    state.metrics.record_breakdown(&backend_name, &host, status_code, elapsed_us);
     state.metrics.push_log(AccessLogEntry {
         timestamp: Utc::now(),
         client_ip: client_ip.to_string(),
@@ -1112,7 +1218,7 @@ fn strip_hop_by_hop(headers: &mut HeaderMap) {
     }
 }
 
-fn default_proxy_page(host: &str, path: &str, accept: &str) -> Response<ProxyBody> {
+fn default_proxy_page(host: &str, path: &str, accept: &str) -> Response<RespBody> {
     if !accept.is_empty() && !accept.contains("text/html") && !accept.contains("*/*") {
         return text_response(
             StatusCode::NOT_FOUND,
@@ -1124,7 +1230,7 @@ fn default_proxy_page(host: &str, path: &str, accept: &str) -> Response<ProxyBod
             .status(StatusCode::NOT_FOUND)
             .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
             .header(HeaderName::from_static("x-proxy-by"), HeaderValue::from_static("RuskProxy"))
-            .body(Full::new(Bytes::from(custom_html)))
+            .body(full_body(Bytes::from(custom_html)))
             .unwrap();
     }
     let esc = |s: &str| {
@@ -1194,20 +1300,20 @@ fn default_proxy_page(host: &str, path: &str, accept: &str) -> Response<ProxyBod
         .status(StatusCode::NOT_FOUND)
         .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
         .header(HeaderName::from_static("x-proxy-by"), HeaderValue::from_static("RuskProxy"))
-        .body(Full::new(Bytes::from(html)))
+        .body(full_body(Bytes::from(html)))
         .unwrap()
 }
 
-fn text_response(status: StatusCode, msg: &str) -> Response<ProxyBody> {
+fn text_response(status: StatusCode, msg: &str) -> Response<RespBody> {
     Response::builder()
         .status(status)
         .header(header::CONTENT_TYPE, "text/plain; charset=utf-8")
-        .body(Full::new(Bytes::from(msg.to_string())))
+        .body(full_body(Bytes::from(msg.to_string())))
         .unwrap()
 }
 
 #[allow(dead_code)]
-fn error_page_response(status: StatusCode, msg: &str, accept: &str, custom_dir: &str) -> Response<ProxyBody> {
+fn error_page_response(status: StatusCode, msg: &str, accept: &str, custom_dir: &str) -> Response<RespBody> {
     if !accept.contains("text/html") {
         return text_response(status, msg);
     }
@@ -1217,7 +1323,7 @@ fn error_page_response(status: StatusCode, msg: &str, accept: &str, custom_dir: 
             return Response::builder()
                 .status(status)
                 .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
-                .body(Full::new(Bytes::from(html)))
+                .body(full_body(Bytes::from(html)))
                 .unwrap();
         }
     }
@@ -1233,7 +1339,7 @@ fn error_page_response(status: StatusCode, msg: &str, accept: &str, custom_dir: 
     Response::builder()
         .status(status)
         .header(header::CONTENT_TYPE, "text/html; charset=utf-8")
-        .body(Full::new(Bytes::from(html)))
+        .body(full_body(Bytes::from(html)))
         .unwrap()
 }
 
@@ -1302,7 +1408,7 @@ async fn handle_websocket_upgrade(
     is_https: bool,
     listener_cfg: &ListenerConfig,
     state: &AppState,
-) -> Response<ProxyBody> {
+) -> Response<RespBody> {
     let cfg = state.current_config();
     let client_ip = resolve_client_ip(peer_ip, req.headers(), cfg.global.trust_x_forwarded_for);
     if state.security.check_ip_ban(client_ip).is_some() {
@@ -1409,7 +1515,7 @@ async fn handle_websocket_upgrade(
         }
     });
 
-    builder.body(Full::new(Bytes::new())).unwrap()
+    builder.body(full_body(Bytes::new())).unwrap()
 }
 
 /// HAProxy `mode tcp` L4 proxy listener
@@ -1418,8 +1524,8 @@ async fn run_tcp_listener(
     cfg: ListenerConfig,
     state: AppState,
 ) -> Result<()> {
-    let listener = TcpListener::bind(addr).await?;
-    info!(name = %cfg.name, bind = %addr, default_backend = ?cfg.default_backend, "TCP proxy (mode tcp) listener started");
+    let listener = bind_tcp_reuseport(addr)?;
+    info!(name = %cfg.name, bind = %addr, default_backend = ?cfg.default_backend, reuseport = true, "TCP proxy (mode tcp) listener started");
 
     loop {
         let (mut inbound, peer) = match listener.accept().await {
@@ -1454,8 +1560,27 @@ async fn run_tcp_listener(
                 return;
             };
             let _guard = ConnGuard(Arc::clone(&server));
+            let proxy_proto = live_cfg
+                .backends
+                .iter()
+                .find(|b| b.name == bname)
+                .map(|b| b.send_proxy_protocol.trim().to_lowercase())
+                .unwrap_or_default();
             state.metrics.active_connections.fetch_add(1, Ordering::Relaxed);
             if let Ok(mut outbound) = TcpStream::connect(&server.host_port).await {
+                if proxy_proto == "v1" || proxy_proto == "v2" {
+                    let dst = outbound.peer_addr().unwrap_or(addr);
+                    let hdr = if proxy_proto == "v2" {
+                        encode_proxy_v2(peer, dst)
+                    } else {
+                        encode_proxy_v1(peer, dst)
+                    };
+                    if let Err(e) = outbound.write_all(&hdr).await {
+                        warn!(backend = %bname, error = %e, "Failed to write PROXY protocol header");
+                        state.metrics.active_connections.fetch_sub(1, Ordering::Relaxed);
+                        return;
+                    }
+                }
                 let _ = tokio::io::copy_bidirectional(&mut inbound, &mut outbound).await;
             }
             state.metrics.active_connections.fetch_sub(1, Ordering::Relaxed);
@@ -1562,5 +1687,43 @@ async fn run_udp_listener(
         };
 
         let _ = upstream_sock.send(&buf[..len]).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn encodes_proxy_protocol_v1_ipv4_and_ipv6() {
+        let src: SocketAddr = "203.0.113.10:54321".parse().unwrap();
+        let dst: SocketAddr = "10.0.0.5:443".parse().unwrap();
+        let hdr = encode_proxy_v1(src, dst);
+        assert_eq!(String::from_utf8(hdr).unwrap(), "PROXY TCP4 203.0.113.10 10.0.0.5 54321 443\r\n");
+
+        let s6: SocketAddr = "[2001:db8::1]:1234".parse().unwrap();
+        let d6: SocketAddr = "[2001:db8::2]:80".parse().unwrap();
+        let hdr6 = encode_proxy_v1(s6, d6);
+        assert_eq!(String::from_utf8(hdr6).unwrap(), "PROXY TCP6 2001:db8::1 2001:db8::2 1234 80\r\n");
+    }
+
+    #[test]
+    fn encodes_proxy_protocol_v2_ipv4_and_ipv6() {
+        let src: SocketAddr = "203.0.113.10:54321".parse().unwrap();
+        let dst: SocketAddr = "10.0.0.5:443".parse().unwrap();
+        let hdr = encode_proxy_v2(src, dst);
+        assert_eq!(hdr.len(), 28); // 12 sig + 1 ver/cmd + 1 fam/proto + 2 len + 12 addrs
+        assert_eq!(hdr[12], 0x21);
+        assert_eq!(hdr[13], 0x11);
+        assert_eq!(&hdr[14..16], &12u16.to_be_bytes());
+        assert_eq!(&hdr[16..20], &[203, 0, 113, 10]);
+        assert_eq!(&hdr[20..24], &[10, 0, 0, 5]);
+
+        let s6: SocketAddr = "[2001:db8::1]:1234".parse().unwrap();
+        let d6: SocketAddr = "[2001:db8::2]:80".parse().unwrap();
+        let hdr6 = encode_proxy_v2(s6, d6);
+        assert_eq!(hdr6.len(), 52); // 16 + 36
+        assert_eq!(hdr6[13], 0x21);
+        assert_eq!(&hdr6[14..16], &36u16.to_be_bytes());
     }
 }
