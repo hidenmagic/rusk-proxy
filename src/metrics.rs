@@ -187,6 +187,7 @@ impl ScopedStat {
     }
 }
 
+
 pub struct Metrics {
     started_at: Instant,
     pub total_requests: AtomicU64,
@@ -425,8 +426,7 @@ impl Metrics {
             .entry(bkey.to_string())
             .or_insert_with(|| ScopedStat::new(now))
             .record(status, latency_us, now);
-        let dkey = domain.split(':').next().unwrap_or(domain).trim().to_lowercase();
-        let dkey = if dkey.is_empty() { "-".to_string() } else { dkey };
+        let dkey = normalize_host_key(domain);
         self.domain_stats
             .entry(dkey)
             .or_insert_with(|| ScopedStat::new(now))
@@ -673,5 +673,62 @@ rusk_active_bans {}\n",
             backends_total,
             active_bans,
         )
+    }
+}
+
+fn normalize_host_key(domain: &str) -> String {
+    let trimmed = domain.trim().to_lowercase();
+    if trimmed.is_empty() {
+        return "-".to_string();
+    }
+    // Preserve bracketed IPv6 literal (e.g. "[::1]:8080" -> "[::1]")
+    if let Some(end) = trimmed.find(']') {
+        return trimmed[..=end].to_string();
+    }
+    trimmed.split(':').next().unwrap_or(&trimmed).to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalize_host_key_handles_ipv4_ipv6_and_empty() {
+        assert_eq!(normalize_host_key("API.Example.COM:443"), "api.example.com");
+        assert_eq!(normalize_host_key("example.com"), "example.com");
+        assert_eq!(normalize_host_key("[::1]:8080"), "[::1]");
+        assert_eq!(normalize_host_key("[2001:DB8::1]:443"), "[2001:db8::1]");
+        assert_eq!(normalize_host_key("   "), "-");
+    }
+
+    #[test]
+    fn breakdown_stats_and_clear_apis() {
+        let m = Metrics::new();
+        m.record_breakdown("be_a", "app.two.vn:443", 200, 10_000);
+        m.record_breakdown("be_a", "app.two.vn", 502, 50_000);
+        m.record_breakdown("be_a", "[::1]:8080", 200, 20_000);
+        let (backends, domains) = m.breakdown_summary();
+        assert_eq!(backends.len(), 1);
+        assert_eq!(backends[0].name, "be_a");
+        assert_eq!(backends[0].requests, 3);
+        assert_eq!(backends[0].s2xx, 2);
+        assert_eq!(backends[0].s5xx, 1);
+        assert_eq!(backends[0].error_rate_pct, 33.33);
+        assert!(domains.iter().any(|d| d.name == "app.two.vn" && d.requests == 2));
+        assert!(domains.iter().any(|d| d.name == "[::1]" && d.requests == 1));
+
+        m.push_event(SecurityEvent {
+            timestamp: Utc::now(),
+            client_ip: "203.0.113.1".to_string(),
+            category: "waf".to_string(),
+            action: "blocked".to_string(),
+            rule: "sqli".to_string(),
+            method: "GET".to_string(),
+            path: "/".to_string(),
+            host: "app.two.vn".to_string(),
+        });
+        assert_eq!(m.clear_events(), 1);
+        assert_eq!(m.clear_events(), 0);
+        assert_eq!(m.recent_events(10).len(), 0);
     }
 }

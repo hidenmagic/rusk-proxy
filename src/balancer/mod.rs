@@ -110,7 +110,7 @@ impl BackendPool {
             healthcheck: cfg.healthcheck.clone(),
             sticky_cookie: cfg.sticky_cookie.clone().filter(|s| !s.trim().is_empty()),
             max_retries: cfg.max_retries,
-            passive_fail_threshold: cfg.passive_fail_threshold.max(1),
+            passive_fail_threshold: cfg.passive_fail_threshold,
             circuit_open_secs: cfg.circuit_open_secs.max(5),
             servers,
             rr_cursor: AtomicUsize::new(0),
@@ -205,10 +205,14 @@ impl BackendPool {
     }
 
     pub fn record_passive_failure(&self, server: &UpstreamServer, err: &str) {
-        let fails = server.passive_fails.fetch_add(1, Ordering::Relaxed) + 1;
         if let Ok(mut le) = server.last_error.write() {
             *le = Some(err.to_string());
         }
+        // threshold == 0 disables passive circuit breaking
+        if self.passive_fail_threshold == 0 {
+            return;
+        }
+        let fails = server.passive_fails.fetch_add(1, Ordering::Relaxed) + 1;
         if fails >= self.passive_fail_threshold {
             let until = (Utc::now().timestamp().max(0) as u64) + self.circuit_open_secs;
             server.circuit_open_until.store(until, Ordering::Relaxed);
@@ -469,4 +473,60 @@ async fn check_server(server: &UpstreamServer, hc: &HealthcheckConfig) -> Result
     })
     .await
     .map_err(|_| "Healthcheck timed out".to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::{HealthcheckConfig, ServerConfig};
+
+    fn make_backend(algo: &str, maint_first: bool, threshold: u32) -> BackendConfig {
+        BackendConfig {
+            name: "test_be".to_string(),
+            algorithm: algo.to_string(),
+            servers: vec![
+                ServerConfig {
+                    url: "http://127.0.0.1:9001".to_string(),
+                    weight: 1,
+                    maintenance: maint_first,
+                },
+                ServerConfig {
+                    url: "http://127.0.0.1:9002".to_string(),
+                    weight: 2,
+                    maintenance: false,
+                },
+            ],
+            healthcheck: HealthcheckConfig::default(),
+            sticky_cookie: None,
+            max_retries: 0,
+            passive_fail_threshold: threshold,
+            circuit_open_secs: 30,
+            send_proxy_protocol: String::new(),
+        }
+    }
+
+    #[test]
+    fn maintenance_mode_and_ip_hash_selection() {
+        let pool = BackendPool::from_config(&make_backend("round_robin", true, 3));
+        for _ in 0..5 {
+            let s = pool.select().unwrap();
+            assert_eq!(s.url, "http://127.0.0.1:9002");
+        }
+
+        let pool_hash = BackendPool::from_config(&make_backend("ip_hash", false, 3));
+        let ip: IpAddr = "198.51.100.7".parse().unwrap();
+        let first = pool_hash.select_for(Some(ip), None).unwrap().url.clone();
+        for _ in 0..5 {
+            assert_eq!(pool_hash.select_for(Some(ip), None).unwrap().url, first);
+        }
+    }
+
+    #[test]
+    fn passive_threshold_zero_never_opens_circuit() {
+        let pool = BackendPool::from_config(&make_backend("round_robin", false, 0));
+        let s = pool.select().unwrap();
+        pool.record_passive_failure(&s, "502");
+        pool.record_passive_failure(&s, "502");
+        assert_eq!(s.circuit_open_until.load(Ordering::Relaxed), 0);
+    }
 }

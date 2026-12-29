@@ -123,6 +123,7 @@ async fn sync_once(client: &Client, state: &AppState) -> Result<()> {
                 max_retries: 1,
                 passive_fail_threshold: 3,
                 circuit_open_secs: 20,
+                send_proxy_protocol: String::new(),
             },
         );
 
@@ -233,6 +234,7 @@ async fn sync_once(client: &Client, state: &AppState) -> Result<()> {
                     max_retries: 1,
                     passive_fail_threshold: 3,
                     circuit_open_secs: 20,
+                    send_proxy_protocol: String::new(),
                 });
 
                 let mut cond_parts = Vec::new();

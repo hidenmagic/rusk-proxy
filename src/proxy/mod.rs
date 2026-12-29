@@ -1569,7 +1569,8 @@ async fn run_tcp_listener(
             state.metrics.active_connections.fetch_add(1, Ordering::Relaxed);
             if let Ok(mut outbound) = TcpStream::connect(&server.host_port).await {
                 if proxy_proto == "v1" || proxy_proto == "v2" {
-                    let dst = outbound.peer_addr().unwrap_or(addr);
+                    // Per HAProxy PROXY protocol spec, dst is the local frontend address the client connected to
+                    let dst = inbound.local_addr().unwrap_or(addr);
                     let hdr = if proxy_proto == "v2" {
                         encode_proxy_v2(peer, dst)
                     } else {

@@ -113,7 +113,8 @@ impl DynamicCertResolver {
 impl DynamicCertResolver {
     fn wildcard_matches(pattern: &str, name: &str) -> bool {
         if let Some(suffix) = pattern.strip_prefix("*.") {
-            name.ends_with(suffix)
+            !suffix.is_empty()
+                && name.ends_with(suffix)
                 && name.len() > suffix.len()
                 && name.as_bytes()[name.len() - suffix.len() - 1] == b'.'
         } else {
