@@ -196,6 +196,17 @@ fn login_fails() -> &'static dashmap::DashMap<String, (u32, i64)> {
     LOGIN_FAILS.get_or_init(dashmap::DashMap::new)
 }
 
+/// Removes expired dashboard sessions and login lockout entries to keep RAM bounded.
+pub fn cleanup_auth_caches() {
+    let now = chrono::Utc::now().timestamp();
+    if let Some(s) = SESSIONS.get() {
+        s.retain(|_, info| info.expires_at > now);
+    }
+    if let Some(f) = LOGIN_FAILS.get() {
+        f.retain(|_, (_, locked_until)| *locked_until > now);
+    }
+}
+
 fn generate_session_token() -> String {
     let rng = SystemRandom::new();
     let mut bytes = [0u8; 32];
@@ -549,7 +560,7 @@ async fn api_openapi_json() -> impl IntoResponse {
         "openapi": "3.0.3",
         "info": {
             "title": "Rusk Proxy Management API",
-            "version": "0.1.0",
+            "version": env!("CARGO_PKG_VERSION"),
             "description": "REST API for HAProxy-style Reverse Proxy, ACLs, Load Balancing, TLS/ACME, WAF, RBAC, Applications, Cache, Nodes & Audit Logs."
         },
         "components": {
@@ -586,7 +597,14 @@ async fn api_openapi_json() -> impl IntoResponse {
             "/api/users": { "get": { "summary": "List RBAC users (admin)" }, "post": { "summary": "Create RBAC user (admin)" } },
             "/api/api-keys": { "get": { "summary": "List API keys (admin)" }, "post": { "summary": "Create API key (admin)" } },
             "/api/audit": { "get": { "summary": "Persistent audit log events" } },
-            "/api/logs": { "get": { "summary": "Search & filter access logs (?q=&status=)" } },
+            "/api/logs": { "get": { "summary": "Search & filter access logs (?q=&status=)" }, "delete": { "summary": "Clear access logs (admin)" } },
+            "/api/events": { "get": { "summary": "List security events" }, "delete": { "summary": "Clear security events (admin)" } },
+            "/api/stats/breakdown": { "get": { "summary": "Per-backend and per-domain request, error rate & P95 latency stats" } },
+            "/api/firmware/status": { "get": { "summary": "Current version & latest firmware check status" } },
+            "/api/firmware/config": { "put": { "summary": "Update firmware manifest URL & channel (admin)" } },
+            "/api/firmware/check": { "post": { "summary": "Check GitHub Releases manifest.json for updates" } },
+            "/api/firmware/update": { "post": { "summary": "Queue verified firmware update (admin)" } },
+            "/api/firmware/log": { "get": { "summary": "Read live firmware updater progress log" } },
             "/api/logs/export": { "get": { "summary": "Export access logs as CSV" } },
             "/api/config/backups": { "get": { "summary": "List config.toml snapshots" } },
             "/api/config/backups/{name}/diff": { "get": { "summary": "Diff snapshot against active config" } },

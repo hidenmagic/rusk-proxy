@@ -1,3 +1,5 @@
+#![recursion_limit = "256"]
+
 mod alerts;
 mod apikeys;
 mod approvals;
@@ -90,7 +92,7 @@ async fn main() -> Result<()> {
         return Ok(());
     }
 
-    info!(config = %cli.config.display(), "Starting Rusk Proxy v0.1.0");
+    info!(config = %cli.config.display(), version = env!("CARGO_PKG_VERSION"), "Starting Rusk Proxy");
 
     let metrics = Arc::new(Metrics::new());
     let security = Arc::new(SecurityEngine::new(
@@ -141,13 +143,16 @@ async fn main() -> Result<()> {
         }
     });
 
-    // Background cleanup for rate-limit buckets & expired bans
+    // Background cleanup for rate-limit buckets, expired bans, metrics maps & auth caches
     let security_bg = Arc::clone(&security);
+    let metrics_cleanup = Arc::clone(&metrics);
     tokio::spawn(async move {
         let mut interval = tokio::time::interval(Duration::from_secs(60));
         loop {
             interval.tick().await;
             security_bg.cleanup_stale_buckets();
+            metrics_cleanup.cleanup_stale();
+            dashboard::cleanup_auth_caches();
         }
     });
 

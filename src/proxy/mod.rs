@@ -1411,10 +1411,7 @@ async fn handle_websocket_upgrade(
 ) -> Response<RespBody> {
     let cfg = state.current_config();
     let client_ip = resolve_client_ip(peer_ip, req.headers(), cfg.global.trust_x_forwarded_for);
-    if state.security.check_ip_ban(client_ip).is_some() {
-        return text_response(StatusCode::FORBIDDEN, "403 Forbidden - IP Banned");
-    }
-
+    let country = state.security.resolve_country(client_ip, req.headers());
     let host = extract_host(req.headers(), req.uri());
     let path = req.uri().path().to_string();
     let pq = req
@@ -1422,6 +1419,70 @@ async fn handle_websocket_upgrade(
         .path_and_query()
         .map(|p| p.as_str().to_string())
         .unwrap_or_else(|| "/".to_string());
+
+    if let Some(reason) = state.security.check_ip_ban(client_ip) {
+        state.metrics.banned_blocked.fetch_add(1, Ordering::Relaxed);
+        state.metrics.record_status(403);
+        state.metrics.record_ip_request(&client_ip.to_string(), country.clone(), true);
+        state.metrics.push_event(SecurityEvent {
+            timestamp: Utc::now(),
+            client_ip: client_ip.to_string(),
+            category: "ip_ban".to_string(),
+            action: "blocked".to_string(),
+            rule: reason,
+            method: req.method().to_string(),
+            path: pq.clone(),
+            host: host.clone(),
+        });
+        return text_response(StatusCode::FORBIDDEN, "403 Forbidden - IP Banned");
+    }
+
+    if let Some(reason) = state.security.check_country_ban(client_ip, country.as_deref()) {
+        state.metrics.banned_blocked.fetch_add(1, Ordering::Relaxed);
+        state.metrics.record_status(403);
+        state.metrics.record_ip_request(&client_ip.to_string(), country.clone(), true);
+        state.metrics.push_event(SecurityEvent {
+            timestamp: Utc::now(),
+            client_ip: client_ip.to_string(),
+            category: "geo_ban".to_string(),
+            action: "blocked".to_string(),
+            rule: reason,
+            method: req.method().to_string(),
+            path: pq.clone(),
+            host: host.clone(),
+        });
+        return text_response(StatusCode::FORBIDDEN, "403 Forbidden - Country Blocked");
+    }
+
+    if let SecurityVerdict::Block {
+        status,
+        category,
+        rule,
+        message,
+    } = state.security.check_rate_limit(client_ip)
+    {
+        if category == "ip_ban" {
+            state.metrics.banned_blocked.fetch_add(1, Ordering::Relaxed);
+        } else {
+            state.metrics.rate_limited.fetch_add(1, Ordering::Relaxed);
+        }
+        state.metrics.record_status(status);
+        state.metrics.record_ip_request(&client_ip.to_string(), country.clone(), true);
+        state.metrics.push_event(SecurityEvent {
+            timestamp: Utc::now(),
+            client_ip: client_ip.to_string(),
+            category: category.to_string(),
+            action: if category == "ip_ban" { "banned" } else { "blocked" }.to_string(),
+            rule,
+            method: req.method().to_string(),
+            path: pq.clone(),
+            host: host.clone(),
+        });
+        return text_response(
+            StatusCode::from_u16(status).unwrap_or(StatusCode::TOO_MANY_REQUESTS),
+            &message,
+        );
+    }
 
     let live_frontend = cfg
         .listeners
@@ -1539,7 +1600,18 @@ async fn run_tcp_listener(
         let cfg = cfg.clone();
 
         tokio::spawn(async move {
-            if state.security.check_ip_ban(peer.ip()).is_some() {
+            if let Some(reason) = state.security.check_ip_ban(peer.ip()) {
+                state.metrics.banned_blocked.fetch_add(1, Ordering::Relaxed);
+                state.metrics.push_event(SecurityEvent {
+                    timestamp: Utc::now(),
+                    client_ip: peer.ip().to_string(),
+                    category: "ip_ban".to_string(),
+                    action: "blocked".to_string(),
+                    rule: reason,
+                    method: "TCP".to_string(),
+                    path: cfg.bind.clone(),
+                    host: cfg.name.clone(),
+                });
                 return;
             }
             let live_cfg = state.current_config();
@@ -1612,7 +1684,18 @@ async fn run_udp_listener(
             }
         };
 
-        if state.security.check_ip_ban(client_addr.ip()).is_some() {
+        if let Some(reason) = state.security.check_ip_ban(client_addr.ip()) {
+            state.metrics.banned_blocked.fetch_add(1, Ordering::Relaxed);
+            state.metrics.push_event(SecurityEvent {
+                timestamp: Utc::now(),
+                client_ip: client_addr.ip().to_string(),
+                category: "ip_ban".to_string(),
+                action: "blocked".to_string(),
+                rule: reason,
+                method: "UDP".to_string(),
+                path: cfg.bind.clone(),
+                host: cfg.name.clone(),
+            });
             continue;
         }
         state.metrics.bytes_in.fetch_add(len as u64, Ordering::Relaxed);

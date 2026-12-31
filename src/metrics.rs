@@ -419,6 +419,54 @@ impl Metrics {
         0
     }
 
+    /// Evicts stale IP counters (> 15m idle) and enforces upper bounds on in-memory DashMaps.
+    pub fn cleanup_stale(&self) {
+        const IP_TTL_SECS: i64 = 900;
+        const MAX_IP_ENTRIES: usize = 10_000;
+        const MAX_SCOPED_ENTRIES: usize = 1_000;
+
+        let cutoff = Utc::now() - chrono::Duration::seconds(IP_TTL_SECS);
+        self.ip_stats.retain(|_, v| v.last_seen >= cutoff);
+        if self.ip_stats.len() > MAX_IP_ENTRIES {
+            let mut entries: Vec<(String, DateTime<Utc>)> = self
+                .ip_stats
+                .iter()
+                .map(|kv| (kv.key().clone(), kv.value().last_seen))
+                .collect();
+            entries.sort_by_key(|(_, ts)| *ts);
+            let remove_count = entries.len() - MAX_IP_ENTRIES;
+            for (k, _) in entries.into_iter().take(remove_count) {
+                self.ip_stats.remove(&k);
+            }
+        }
+
+        if self.backend_stats.len() > MAX_SCOPED_ENTRIES {
+            let mut entries: Vec<(String, DateTime<Utc>)> = self
+                .backend_stats
+                .iter()
+                .map(|kv| (kv.key().clone(), kv.value().last_seen))
+                .collect();
+            entries.sort_by_key(|(_, ts)| *ts);
+            let remove_count = entries.len() - MAX_SCOPED_ENTRIES;
+            for (k, _) in entries.into_iter().take(remove_count) {
+                self.backend_stats.remove(&k);
+            }
+        }
+
+        if self.domain_stats.len() > MAX_SCOPED_ENTRIES {
+            let mut entries: Vec<(String, DateTime<Utc>)> = self
+                .domain_stats
+                .iter()
+                .map(|kv| (kv.key().clone(), kv.value().last_seen))
+                .collect();
+            entries.sort_by_key(|(_, ts)| *ts);
+            let remove_count = entries.len() - MAX_SCOPED_ENTRIES;
+            for (k, _) in entries.into_iter().take(remove_count) {
+                self.domain_stats.remove(&k);
+            }
+        }
+    }
+
     pub fn record_breakdown(&self, backend: &str, domain: &str, status: u16, latency_us: u64) {
         let now = Utc::now();
         let bkey = if backend.is_empty() { "-" } else { backend };
@@ -730,5 +778,15 @@ mod tests {
         assert_eq!(m.clear_events(), 1);
         assert_eq!(m.clear_events(), 0);
         assert_eq!(m.recent_events(10).len(), 0);
+
+        // Stale IP cleanup keeps fresh entries and evicts old entries
+        m.record_ip_request("198.51.100.1", None, false);
+        m.record_ip_request("198.51.100.2", None, false);
+        if let Some(mut old) = m.ip_stats.get_mut("198.51.100.1") {
+            old.last_seen = Utc::now() - chrono::Duration::seconds(1800);
+        }
+        m.cleanup_stale();
+        assert!(m.ip_stats.get("198.51.100.1").is_none());
+        assert!(m.ip_stats.get("198.51.100.2").is_some());
     }
 }

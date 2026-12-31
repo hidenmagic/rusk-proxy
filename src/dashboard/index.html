@@ -406,7 +406,7 @@
       <div class="save-bar" id="routing-save-bar">
         <div class="row">
           <span class="badge ok" id="routing-dirty-badge">Đã đồng bộ với config.toml</span>
-          <span class="kpi-sub">ACL / Rules / Backends áp dụng ngay; đổi IP/Port cần restart.</span>
+          <span class="kpi-sub">Frontends / Listeners, ACL, Rules &amp; Backends tự động hot-reload không cần restart.</span>
         </div>
         <div class="row">
           <button onclick="loadRouting()">Hoàn tác</button>
@@ -1829,7 +1829,7 @@
       const data = await r.json();
       if (r.ok) {
         markDirty(false);
-        toast(data.restart_required ? 'Đã lưu! Khởi động lại để áp dụng đổi IP/Port Listener.' : 'Đã lưu & áp dụng Frontends/ACLs/Backends!');
+        toast(data.restart_required ? 'Đã lưu! Khởi động lại để áp dụng thay đổi.' : 'Đã lưu & hot-reload Frontends/Listeners/ACLs/Backends!');
         loadOverview();
       } else {
         toast('Lỗi: ' + (data.error || 'không thể lưu'));
@@ -2662,7 +2662,7 @@
       });
       const d = await r.json().catch(() => ({}));
       if (r.ok) {
-        toast('Đã validate, backup & lưu config.toml! Restart nếu đổi cổng/IP bind.');
+        toast('Đã validate, backup, lưu & hot-reload config.toml! (Chỉ cần restart nếu đổi Dashboard Bind.)');
         loadSettings();
         loadOverview();
       } else {
